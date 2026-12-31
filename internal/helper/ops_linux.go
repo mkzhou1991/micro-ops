@@ -970,19 +970,4 @@ func (o *linuxOps) ThreatSignals(ctx context.Context) (any, error) {
 	return base, nil
 }
 
-func (o *linuxOps) PortACLStatus(ctx context.Context) (any, error) {
-	if _, err := exec.LookPath("nft"); err != nil {
-		return map[string]any{"available": false, "revision": 0, "ruleset_hash": "", "message": "nft not installed"}, nil
-	}
-	out, err := runCmd(ctx, 5*time.Second, "nft", "list", "table", "inet", "micromgr_port_acl")
-	if err != nil {
-		return map[string]any{"available": false, "revision": 0, "ruleset_hash": "", "message": strings.TrimSpace(out)}, nil
-	}
-	return map[string]any{"available": true, "revision": 0, "ruleset_hash": "", "ruleset": out}, nil
-}
-
-func (o *linuxOps) PortACLApply(ctx context.Context, policy map[string]any) (any, error) {
-	return nil, codeErr("acl_not_ready", "port ACL apply is implemented in the M2b milestone")
-}
-
 var _ = errors.New
