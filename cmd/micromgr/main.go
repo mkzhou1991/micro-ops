@@ -13,13 +13,25 @@ import (
 	"time"
 
 	"github.com/mkzhou1991/micro-ops/gen/agentv1"
+	"github.com/mkzhou1991/micro-ops/internal/actions"
 	"github.com/mkzhou1991/micro-ops/internal/agentproxy"
+	"github.com/mkzhou1991/micro-ops/internal/ai"
+	"github.com/mkzhou1991/micro-ops/internal/alerts"
 	"github.com/mkzhou1991/micro-ops/internal/api"
+	"github.com/mkzhou1991/micro-ops/internal/backup"
 	"github.com/mkzhou1991/micro-ops/internal/config"
+	"github.com/mkzhou1991/micro-ops/internal/dashboard"
+	"github.com/mkzhou1991/micro-ops/internal/iam"
+	"github.com/mkzhou1991/micro-ops/internal/network"
 	"github.com/mkzhou1991/micro-ops/internal/pki"
+	"github.com/mkzhou1991/micro-ops/internal/probes"
+	"github.com/mkzhou1991/micro-ops/internal/processes"
 	"github.com/mkzhou1991/micro-ops/internal/secure"
 	"github.com/mkzhou1991/micro-ops/internal/store"
+	"github.com/mkzhou1991/micro-ops/internal/terminal"
+	"github.com/mkzhou1991/micro-ops/internal/threats"
 	"github.com/mkzhou1991/micro-ops/internal/vmetrics"
+	"github.com/mkzhou1991/micro-ops/web"
 	"google.golang.org/grpc"
 )
 
@@ -77,6 +89,18 @@ func main() {
 	proxy := agentproxy.New(st, authority, vm, log, cfg.ScrapeInterval, cfg.HeartbeatTimeout)
 	srv := api.NewServer(cfg, st, key, authority, vm, proxy, log)
 	api.SetVersion(version)
+	alerts.Register(srv)
+	actions.Register(srv)
+	probes.Register(srv)
+	iam.Register(srv)
+	dashboard.Register(srv)
+	processes.Register(srv)
+	threats.Register(srv)
+	network.Register(srv)
+	ai.Register(srv)
+	backup.Register(srv)
+	terminal.Register(srv)
+	srv.StaticFS = web.Handler()
 
 	grpcServer := grpc.NewServer(
 		grpc.Creds(authority.GRPCCredentials()),

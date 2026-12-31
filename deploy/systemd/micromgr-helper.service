@@ -1,0 +1,63 @@
+[Unit]
+Description=MicroOps privileged host helper (local Unix socket only)
+After=local-fs.target network.target
+Before=micromgr-agent.service
+# Refuse to start without an explicit root-owned policy (the Go default would
+# otherwise silently fall back to agent_uid=0 with every write switch off).
+ConditionPathExists=/etc/micromgr/policy.json
+
+[Service]
+Type=simple
+User=root
+# Group=micromgr makes the 0750 runtime directory and the helper-created 0660
+# socket (chmod in cmd/micromgr-helper) usable by the micromgr agent. Access is
+# still gated by SO_PEERCRED plus policy.agent_uid inside the helper.
+Group=micromgr
+ExecStart=/usr/local/bin/micromgr-helper --socket /run/micromgr/helper.sock --policy /etc/micromgr/policy.json
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=micromgr
+RuntimeDirectoryMode=0750
+ReadWritePaths=/run/micromgr
+
+# --- Hardened default profile: helper features that need host-wide root stay
+# --- available, but the service itself cannot modify the host filesystem.
+#
+# The shipped profile assumes allow_terminal=false (terminal_users empty).
+# Terminal sessions are children of this unit and inherit its mount namespace:
+# with ProtectHome=true they cannot see /home, and with ProtectSystem=strict
+# they cannot edit /etc or /usr. Before enabling allow_terminal, apply the
+# reviewed relaxation documented in docs/deployment.md ("启用 Web 终端").
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# The helper stays root because terminal user switching (setuid/setgid via
+# os/exec Credential), process signalling, cleanup ownership changes, systemctl
+# and nft all require root/CAP_NET_ADMIN. NoNewPrivileges only blocks privilege
+# gains through execve (setuid binaries/file capabilities); setuid()/setgid()
+# performed by an already-root parent is unaffected. The helper never relies on
+# setuid binaries, so keep this enabled.
+NoNewPrivileges=true
+# These keep /proc/sys, /sys/fs/cgroup and kernel interfaces read-only inside
+# the helper namespace. systemctl talks to PID 1 over D-Bus and Docker goes
+# through the mounted Docker socket, so neither needs to write them itself.
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+# Helper only needs its local Unix socket (gRPC), D-Bus/systemd (AF_UNIX) and
+# nftables (AF_NETLINK); it never opens IP sockets. Relax for terminal shells
+# (AF_INET/AF_INET6) together with the terminal drop-in documented in docs.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+MemoryMax=256M
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

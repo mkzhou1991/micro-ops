@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+ARG REGISTRY=docker.m.daocloud.io/library/
+
+FROM ${REGISTRY}golang:1.24-bookworm AS build
+ARG VERSION=0.1.0-dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/micromgr-agent ./cmd/micromgr-agent && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/micromgr-helper ./cmd/micromgr-helper
+
+FROM ${REGISTRY}alpine:3.20
+RUN addgroup -S micromgr && adduser -S -G micromgr micromgr && \
+    mkdir -p /var/lib/micromgr-agent /run/micromgr && \
+    chown -R micromgr:micromgr /var/lib/micromgr-agent
+COPY --from=build /out/micromgr-agent /out/micromgr-helper /usr/local/bin/
+# The agent runs as non-root. The helper must be launched separately as root
+# with a mounted /run/micromgr/helper.sock and a root-owned policy.json.
+USER micromgr
+ENTRYPOINT ["/usr/local/bin/micromgr-agent"]

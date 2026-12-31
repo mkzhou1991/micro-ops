@@ -1,0 +1,17 @@
+{
+  "allow_service_manage": false,
+  "allow_container_manage": false,
+  "allow_cleanup": false,
+  "allow_process_signal": false,
+  "allow_port_acl": false,
+  "allow_terminal": false,
+  "allowed_units": [
+    "nginx.service",
+    "docker.service",
+    "postgresql.service",
+    "redis.service"
+  ],
+  "terminal_users": [],
+  "agent_uid": 1000,
+  "docker_socket": "/var/run/docker.sock"
+}

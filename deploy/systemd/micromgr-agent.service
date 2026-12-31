@@ -1,0 +1,54 @@
+[Unit]
+Description=MicroOps host agent (outbound mTLS tunnel, no inbound listener)
+After=network-online.target time-sync.target micromgr-helper.service
+Wants=network-online.target micromgr-helper.service
+
+[Service]
+Type=simple
+User=micromgr
+Group=micromgr
+# Root:micromgr 0600, non-secret bootstrap settings only:
+#   MICROMGR_AGENT_SERVER=control-plane.example.com:8443
+#   MICROMGR_AGENT_CA_URL=https://control-plane.example.com/api/v1/pki/ca
+#   MICROMGR_AGENT_CA_SHA256=<64 hex chars>
+# Never put a one-time enrollment token in this file.
+EnvironmentFile=/etc/micromgr/agent.env
+# Best-effort bounded wait (5s) for the helper socket so a fresh boot does not
+# race the helper's first listen(). The leading '-' keeps the agent usable in
+# read-only mode even if the helper is absent. '$$' escapes systemd's own
+# environment expansion so the shell sees $n / $((n+1)).
+ExecStartPre=-/bin/sh -c 'n=0; while [ ! -S /run/micromgr/helper.sock ] && [ "$$n" -lt 25 ]; do n=$$((n+1)); sleep 0.2; done'
+ExecStart=/usr/local/bin/micromgr-agent --server ${MICROMGR_AGENT_SERVER} --ca-url ${MICROMGR_AGENT_CA_URL} --ca-sha256 ${MICROMGR_AGENT_CA_SHA256} --data-dir /var/lib/micromgr-agent --helper-socket /run/micromgr/helper.sock
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+# --- Hardening (non-root agent; only its state directory is writable) ---
+ReadWritePaths=/var/lib/micromgr-agent
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+MemoryMax=128M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+.git
+.github
+.tmp
+.tools
+bin
+data
+web/node_modules
+web/dist
+docs/demo/shots
+docs/demo/MicroOps-Demo.zip
+*.exe
+*.log
+.env
+.env.*
+coverage.out
+test-results
+playwright-report

@@ -1,0 +1,9 @@
+# E2E-local artifacts: never commit dependencies, browser binaries, sessions or run output.
+node_modules/
+playwright-report/
+test-results/
+.tmp/
+*.log
+storage-state*.json
+auth-state*.json
+e2e-report*.json
