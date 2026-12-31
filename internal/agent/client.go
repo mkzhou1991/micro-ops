@@ -49,6 +49,12 @@ type Agent struct {
 	collector *Collector
 	helper    *helperclient.Client
 	log       *slog.Logger
+
+	termMu    sync.Mutex
+	terminals map[string]*agentTerminal
+
+	actionMu      sync.Mutex
+	actionHistory map[string]*agentActionEntry
 }
 
 func New(opts Options) (*Agent, error) {
@@ -61,7 +67,7 @@ func New(opts Options) (*Agent, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
-	a := &Agent{opts: opts, collector: NewCollector(opts.Version), log: opts.Logger}
+	a := &Agent{opts: opts, collector: NewCollector(opts.Version), log: opts.Logger, terminals: map[string]*agentTerminal{}, actionHistory: map[string]*agentActionEntry{}}
 	if opts.HelperSocket != "" {
 		if hc, err := helperclient.Dial(opts.HelperSocket); err == nil {
 			a.helper = hc
@@ -73,6 +79,7 @@ func New(opts Options) (*Agent, error) {
 }
 
 func (a *Agent) Close() {
+	a.closeAllTerminals()
 	if a.helper != nil {
 		_ = a.helper.Close()
 	}
@@ -304,6 +311,7 @@ func (a *Agent) runOnce(ctx context.Context, st *State) error {
 	defer conn.Close()
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	defer a.closeAllTerminals()
 	stream, err := agentv1.NewAgentProxyClient(conn).Tunnel(runCtx)
 	if err != nil {
 		return err
@@ -365,6 +373,16 @@ func (a *Agent) runOnce(ctx context.Context, st *State) error {
 			}()
 		case *agentv1.ServerMessage_ActionRequest:
 			req := p.ActionRequest
+			cached, skip := a.beginAction(req.JobId)
+			if skip {
+				// Duplicate job_id: in-flight duplicates are ignored (the
+				// original result will be delivered); completed jobs resend the
+				// cached result without re-executing host side effects.
+				if cached != nil {
+					_ = send(&agentv1.AgentMessage{Payload: &agentv1.AgentMessage_ActionResult{ActionResult: cached}})
+				}
+				break
+			}
 			actx, acancel := context.WithCancel(runCtx)
 			if req.DeadlineUnixMs > 0 {
 				actx, acancel = context.WithDeadline(runCtx, time.UnixMilli(req.DeadlineUnixMs))
@@ -376,6 +394,7 @@ func (a *Agent) runOnce(ctx context.Context, st *State) error {
 					acancel()
 				}()
 				res := a.handleAction(actx, req, send)
+				a.finishAction(req.JobId, res)
 				_ = send(&agentv1.AgentMessage{Payload: &agentv1.AgentMessage_ActionResult{ActionResult: res}})
 			}()
 		case *agentv1.ServerMessage_ActionCancel:
@@ -383,7 +402,7 @@ func (a *Agent) runOnce(ctx context.Context, st *State) error {
 				cancelFn.(context.CancelFunc)()
 			}
 		case *agentv1.ServerMessage_TerminalOpen, *agentv1.ServerMessage_TerminalData, *agentv1.ServerMessage_TerminalResize, *agentv1.ServerMessage_TerminalClose:
-			a.handleTerminalMessage(msg, send)
+			a.handleTerminalMessage(runCtx, msg, send)
 		}
 	}
 }
@@ -450,23 +469,4 @@ func (a *Agent) handleAction(ctx context.Context, req *agentv1.ActionRequest, se
 		res.Status, res.ErrorCode, res.Message, res.ExitCode = "failed", errCode(err), err.Error(), 1
 	}
 	return res
-}
-
-func (a *Agent) handleTerminalMessage(msg *agentv1.ServerMessage, send func(*agentv1.AgentMessage) error) {
-	// Web SSH is implemented in a later milestone; the control plane never
-	// exposes this path unless terminal capability is enabled on the host.
-	var id string
-	switch p := msg.Payload.(type) {
-	case *agentv1.ServerMessage_TerminalOpen:
-		id = p.TerminalOpen.TerminalId
-	case *agentv1.ServerMessage_TerminalData:
-		id = p.TerminalData.TerminalId
-	case *agentv1.ServerMessage_TerminalResize:
-		id = p.TerminalResize.TerminalId
-	case *agentv1.ServerMessage_TerminalClose:
-		id = p.TerminalClose.TerminalId
-	}
-	_ = send(&agentv1.AgentMessage{Payload: &agentv1.AgentMessage_TerminalClosed{TerminalClosed: &agentv1.TerminalClosed{
-		TerminalId: id, Error: "terminal_not_supported_in_this_build",
-	}}})
 }

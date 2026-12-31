@@ -3,7 +3,9 @@ module github.com/mkzhou1991/micro-ops
 go 1.24.0
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/go-chi/chi/v5 v5.2.1
+	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.7.4
 	golang.org/x/crypto v0.36.0
 	google.golang.org/grpc v1.71.1

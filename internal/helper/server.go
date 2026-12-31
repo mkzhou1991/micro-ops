@@ -77,7 +77,9 @@ func (s *Service) authorizedPeer(ctx context.Context) error {
 	if !ok {
 		return status.Error(codes.Unauthenticated, "peer credentials unavailable")
 	}
-	if uid != 0 && uid != s.policy.AgentUID {
+	// Root is allowed only when the explicitly configured agent_uid is 0
+	// (container/test setups); production policies must pin a non-root UID.
+	if uid != s.policy.AgentUID {
 		return status.Error(codes.PermissionDenied, "peer UID is not allowed")
 	}
 	return nil
@@ -293,12 +295,9 @@ func (s *Service) processSignal(ctx context.Context, params map[string]any) (any
 	return s.ops.ProcessSignal(ctx, int(pid), int64(startAt))
 }
 
-// Terminal is implemented by the M2a terminal milestone. Keeping the method
-// closed here means the binary exposes no terminal until explicitly built and
-// the policy allows it.
+// Terminal is the M2a interactive terminal stream. Policy, peer credentials,
+// the first "open" frame and the shell/size validation are enforced by the
+// helper before any PTY is created.
 func (s *Service) Terminal(stream helperv1.Helper_TerminalServer) error {
-	if !s.policy.AllowTerminal {
-		return status.Error(codes.PermissionDenied, "terminal_disabled")
-	}
-	return status.Error(codes.Unimplemented, "terminal_not_implemented_yet")
+	return s.serveTerminalStream(stream)
 }
