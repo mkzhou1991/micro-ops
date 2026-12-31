@@ -1,0 +1,188 @@
+syntax = "proto3";
+
+package micromgr.agent.v1;
+
+option go_package = "github.com/mkzhou1991/micro-ops/gen/agentv1;agentv1";
+
+// Enrollment is deliberately a separate service: it is served over TLS with
+// server authentication only, while AgentProxy.Tunnel requires a client
+// certificate issued by the control plane's private CA.
+service Enrollment {
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+}
+
+// AgentProxy is a reverse-tunnel proxy. Agents always initiate the outbound
+// connection. The control plane then actively pulls metrics (ScrapeRequest),
+// invokes typed commands (CommandRequest), and dispatches controlled actions
+// (ActionRequest) over the established mTLS stream.
+service AgentProxy {
+  rpc Tunnel(stream AgentMessage) returns (stream ServerMessage);
+}
+
+message HostInfo {
+  string hostname = 1;
+  string os = 2;
+  string kernel = 3;
+  string arch = 4;
+  string cpu_model = 5;
+  int32 cpu_cores = 6;
+  int64 mem_bytes = 7;
+  repeated string ip_addresses = 8;
+  string agent_version = 9;
+  string boot_id = 10;
+  string capabilities_json = 11;
+}
+
+message EnrollRequest {
+  string bootstrap_token = 1;
+  bytes csr_pem = 2;
+  HostInfo host_info = 3;
+}
+
+message EnrollResponse {
+  string host_id = 1;
+  bytes client_cert_pem = 2;
+  bytes ca_cert_pem = 3;
+  string status = 4;
+  string cert_serial = 5;
+  int64 cert_not_after_unix = 6;
+  string server_time = 7;
+}
+
+message Hello {
+  string host_id = 1;
+  string agent_version = 2;
+  string hostname = 3;
+  string boot_id = 4;
+}
+
+message Welcome {
+  string host_id = 1;
+  string status = 2;
+  int32 scrape_interval_seconds = 3;
+  string server_time = 4;
+}
+
+message Ping {
+  int64 sent_unix_ms = 1;
+}
+
+message Pong {
+  int64 sent_unix_ms = 1;
+}
+
+// The control plane asks the agent to expose its Prometheus-format metrics.
+message ScrapeRequest {
+  string request_id = 1;
+  int64 deadline_unix_ms = 2;
+}
+
+message ScrapeResponse {
+  string request_id = 1;
+  string prometheus_text = 2;
+  string error = 3;
+  int64 duration_ms = 4;
+  int64 collected_at_unix_ms = 5;
+}
+
+// Typed read/collection requests (never arbitrary shell). The kind whitelist
+// is enforced independently by the agent and the helper.
+message CommandRequest {
+  string request_id = 1;
+  string kind = 2;
+  string args_json = 3;
+  int64 deadline_unix_ms = 4;
+}
+
+message CommandResponse {
+  string request_id = 1;
+  string data_json = 2;
+  string error_code = 3;
+  string error = 4;
+  int64 duration_ms = 5;
+}
+
+message ActionRequest {
+  string job_id = 1;
+  string action_type = 2;
+  string params_json = 3;
+  string reason = 4;
+  int64 deadline_unix_ms = 5;
+}
+
+message ActionCancel {
+  string job_id = 1;
+}
+
+message ActionEvent {
+  string job_id = 1;
+  string status = 2;
+  string message = 3;
+  string chunk = 4;
+  int64 ts_unix_ms = 5;
+}
+
+message ActionResult {
+  string job_id = 1;
+  string status = 2;
+  int32 exit_code = 3;
+  string error_code = 4;
+  string message = 5;
+  string result_json = 6;
+}
+
+message TerminalOpen {
+  string terminal_id = 1;
+  string user = 2;
+  int32 cols = 3;
+  int32 rows = 4;
+}
+
+message TerminalData {
+  string terminal_id = 1;
+  bytes data = 2;
+}
+
+message TerminalResize {
+  string terminal_id = 1;
+  int32 cols = 2;
+  int32 rows = 3;
+}
+
+message TerminalClose {
+  string terminal_id = 1;
+  string reason = 2;
+}
+
+message TerminalClosed {
+  string terminal_id = 1;
+  string error = 2;
+}
+
+message AgentMessage {
+  oneof payload {
+    Hello hello = 1;
+    ScrapeResponse scrape_response = 2;
+    CommandResponse command_response = 3;
+    ActionEvent action_event = 4;
+    ActionResult action_result = 5;
+    Pong pong = 6;
+    TerminalData terminal_data = 7;
+    TerminalClosed terminal_closed = 8;
+  }
+}
+
+message ServerMessage {
+  oneof payload {
+    Welcome welcome = 1;
+    ScrapeRequest scrape_request = 2;
+    CommandRequest command_request = 3;
+    ActionRequest action_request = 4;
+    ActionCancel action_cancel = 5;
+    Ping ping = 6;
+    TerminalOpen terminal_open = 7;
+    TerminalData terminal_data = 8;
+    TerminalResize terminal_resize = 9;
+    TerminalClose terminal_close = 10;
+  }
+}

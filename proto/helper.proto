@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package micromgr.helper.v1;
+
+option go_package = "github.com/mkzhou1991/micro-ops/gen/helperv1;helperv1";
+
+// Helper runs as root on the managed host and listens only on a Unix domain
+// socket. Methods are a closed whitelist (see internal/helper); there is no
+// generic exec, arbitrary file access, Docker API passthrough, or SIGKILL.
+service Helper {
+  rpc Call(HelperRequest) returns (HelperResponse);
+  rpc Terminal(stream TerminalFrame) returns (stream TerminalFrame);
+}
+
+message HelperRequest {
+  string method = 1;
+  string payload_json = 2;
+  string request_id = 3;
+  string job_id = 4;
+}
+
+message HelperResponse {
+  bool ok = 1;
+  string data_json = 2;
+  string error_code = 3;
+  string message = 4;
+  int64 duration_ms = 5;
+}
+
+message TerminalFrame {
+  oneof kind {
+    TerminalOpen open = 1;
+    bytes data = 2;
+    TerminalResize resize = 3;
+    TerminalClose close = 4;
+  }
+}
+
+message TerminalOpen {
+  string user = 1;
+  int32 cols = 2;
+  int32 rows = 3;
+  string reason = 4;
+}
+
+message TerminalResize {
+  int32 cols = 1;
+  int32 rows = 2;
+}
+
+message TerminalClose {
+  string reason = 1;
+}
