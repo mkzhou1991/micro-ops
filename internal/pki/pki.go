@@ -52,6 +52,10 @@ func LoadOrCreate(dataDir string, hostnames []string) (*Authority, error) {
 	var caKey *ecdsa.PrivateKey
 	caPEM, err := os.ReadFile(caCertPath)
 	caKeyPEM, keyErr := os.ReadFile(caKeyPath)
+	caExists, keyExists := err == nil, keyErr == nil
+	if caExists != keyExists {
+		return nil, fmt.Errorf("incomplete CA material in %s: ca.crt present=%v ca.key present=%v; refusing to overwrite or silently rotate the CA", dir, caExists, keyExists)
+	}
 	if err == nil && keyErr == nil {
 		block, _ := pem.Decode(caPEM)
 		keyBlock, _ := pem.Decode(caKeyPEM)

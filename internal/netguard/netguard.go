@@ -82,19 +82,43 @@ func IsForbiddenIP(ip net.IP, allowed []*net.IPNet) bool {
 		if v4[0] == 192 && v4[1] == 0 && v4[2] == 0 {
 			return true
 		}
+		// Documentation, benchmarking, reserved and broadcast ranges must never
+		// be accepted as probe/webhook destinations.
+		if v4[0] == 192 && v4[1] == 0 && v4[2] == 2 {
+			return true
+		}
+		if v4[0] == 198 && v4[1] == 51 && v4[2] == 100 {
+			return true
+		}
+		if v4[0] == 203 && v4[1] == 0 && v4[2] == 113 {
+			return true
+		}
+		if v4[0] >= 240 {
+			return true
+		}
 	}
 	// IPv6 unique local fc00::/7
 	if len(ip) == net.IPv6len && ip[0]&0xfe == 0xfc {
 		return true
 	}
+	// IPv6 NAT64 well-known prefix 64:ff9b::/96 and 6to4 2002::/16 can embed
+	// sensitive IPv4 destinations; block them as SSRF vectors.
+	if len(ip) == net.IPv6len {
+		if ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b {
+			return true
+		}
+		if ip[0] == 0x20 && ip[1] == 0x02 {
+			return true
+		}
+	}
 	return false
 }
 
 type ValidatedTarget struct {
-	URL     *url.URL
-	IPs     []net.IP
-	Port    string
-	Host    string
+	URL  *url.URL
+	IPs  []net.IP
+	Port string
+	Host string
 }
 
 // ValidateURL parses and resolves a URL, rejecting credentials, unsupported

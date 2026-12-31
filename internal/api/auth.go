@@ -81,7 +81,7 @@ func setupTokenSource(s *Server) string {
 	if s.Cfg.SetupToken != "" {
 		return "env"
 	}
-	return "console"
+	return "file"
 }
 
 func (s *Server) handleSetupInit(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +137,9 @@ func (s *Server) handleSetupInit(w http.ResponseWriter, r *http.Request) {
 		displayName = req.Username
 	}
 	err = s.Store.InTx(r.Context(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(742003)`); err != nil {
+			return err
+		}
 		var count int
 		if err := tx.QueryRow(r.Context(), `SELECT count(*) FROM config.users`).Scan(&count); err != nil {
 			return err
@@ -180,6 +183,11 @@ type apiErr struct {
 	code    string
 	message string
 }
+
+var (
+	errTOTPReplay        = errors.New("totp code already used")
+	errTOTPChallengeUsed = errors.New("totp challenge already consumed")
+)
 
 func (e *apiErr) Error() string { return e.message }
 
@@ -268,10 +276,17 @@ func (s *Server) handleVerify2FA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 422, "validation_failed", "请求格式错误")
 		return
 	}
+	now := time.Now()
+	limitKey := "totp|" + clientIP(r) + "|" + hashToken(req.Challenge)[:16]
+	if !s.loginLimiter.Allow(limitKey, now) {
+		writeError(w, r, 429, "rate_limited", "验证码尝试次数过多，请重新登录后再试")
+		return
+	}
 	var userID, purpose string
 	var expires time.Time
-	err := s.Store.Pool.QueryRow(r.Context(), `SELECT user_id, purpose, expires_at FROM config.auth_challenges WHERE token_hash=$1`,
-		hashToken(req.Challenge)).Scan(&userID, &purpose, &expires)
+	var challengeAttempts int
+	err := s.Store.Pool.QueryRow(r.Context(), `SELECT user_id, purpose, expires_at, attempts FROM config.auth_challenges WHERE token_hash=$1`,
+		hashToken(req.Challenge)).Scan(&userID, &purpose, &expires, &challengeAttempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, r, 401, "invalid_challenge", "验证已过期，请重新登录")
 		return
@@ -280,7 +295,7 @@ func (s *Server) handleVerify2FA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 500, "internal_error", "验证失败")
 		return
 	}
-	if time.Now().After(expires) || (purpose != "login" && purpose != "setup_totp") {
+	if now.After(expires) || (purpose != "login" && purpose != "setup_totp") {
 		_, _ = s.Store.Pool.Exec(r.Context(), `DELETE FROM config.auth_challenges WHERE token_hash=$1`, hashToken(req.Challenge))
 		writeError(w, r, 401, "invalid_challenge", "验证已过期，请重新登录")
 		return
@@ -296,18 +311,38 @@ func (s *Server) handleVerify2FA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 500, "internal_error", "二次验证服务不可用")
 		return
 	}
-	if !auth.VerifyTOTP(string(secret), req.Code, time.Now()) {
+	totpStep, codeOK := auth.VerifyTOTPStep(string(secret), req.Code, now)
+	if !codeOK {
+		s.loginLimiter.Fail(limitKey, now)
+		attempts := challengeAttempts + 1
+		if attempts >= 5 {
+			_, _ = s.Store.Pool.Exec(r.Context(), `DELETE FROM config.auth_challenges WHERE token_hash=$1`, hashToken(req.Challenge))
+		} else {
+			_, _ = s.Store.Pool.Exec(r.Context(), `UPDATE config.auth_challenges SET attempts=$2 WHERE token_hash=$1`, hashToken(req.Challenge), attempts)
+		}
 		s.auditAuthEvent(r, "AUTH_LOGIN_FAILED", u.Username, u.ID, "failure", "invalid_totp")
 		writeError(w, r, 401, "invalid_totp", "验证码不正确或已过期")
 		return
 	}
+	s.loginLimiter.Reset(limitKey)
 	rawSession, _ := secure.RandomToken(40)
 	csrf, _ := secure.RandomToken(24)
-	sessionExpires := time.Now().Add(12 * time.Hour)
+	sessionExpires := now.Add(12 * time.Hour)
 	var recoveryCodes []string
 	err = s.Store.InTx(r.Context(), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(r.Context(), `DELETE FROM config.auth_challenges WHERE token_hash=$1`, hashToken(req.Challenge)); err != nil {
+		ct, err := tx.Exec(r.Context(), `DELETE FROM config.auth_challenges WHERE token_hash=$1`, hashToken(req.Challenge))
+		if err != nil {
 			return err
+		}
+		if ct.RowsAffected() == 0 {
+			return errTOTPChallengeUsed
+		}
+		stepCT, err := tx.Exec(r.Context(), `UPDATE config.users SET last_totp_step=$2 WHERE id=$1 AND last_totp_step < $2`, u.ID, totpStep)
+		if err != nil {
+			return err
+		}
+		if stepCT.RowsAffected() == 0 {
+			return errTOTPReplay
 		}
 		if purpose == "setup_totp" {
 			codes := make([]string, 0, 10)
@@ -343,8 +378,20 @@ func (s *Server) handleVerify2FA(w http.ResponseWriter, r *http.Request) {
 		return audit.Insert(r.Context(), tx, ev)
 	})
 	if err != nil {
+		if errors.Is(err, errTOTPReplay) {
+			s.auditAuthEvent(r, "AUTH_LOGIN_FAILED", u.Username, u.ID, "failure", "totp_replayed")
+			writeError(w, r, 401, "invalid_totp", "验证码已使用，请等待下一个动态验证码后重试")
+			return
+		}
+		if errors.Is(err, errTOTPChallengeUsed) {
+			writeError(w, r, 401, "invalid_challenge", "验证已使用，请重新登录")
+			return
+		}
 		writeError(w, r, 500, "internal_error", "会话创建失败")
 		return
+	}
+	if purpose == "setup_totp" {
+		u.TotpEnabled = true
 	}
 	s.setSessionCookie(w, r, rawSession, sessionExpires)
 	writeJSON(w, 200, map[string]any{
@@ -401,7 +448,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
 	var perms []string
-	if p.Role == "admin" {
+	if p.Role == "admin" && p.AuthType != "token" {
 		perms = []string{"*"}
 	} else {
 		for k := range p.Permissions {

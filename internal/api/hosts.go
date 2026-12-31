@@ -137,6 +137,8 @@ func (s *Server) queryHosts(r *http.Request, p *auth.Principal, tab, q, group, e
 	case "attention":
 		having = " AND (base.status='offline' OR base.alert_critical > 0 OR base.alert_warning > 0 OR base.risk_score > 0)"
 		where = append(where, "h.status IN ('online','offline')")
+		where = append(where, `(h.status='offline' OR COALESCE(a.crit,0) > 0 OR COALESCE(a.warn,0) > 0
+			OR COALESCE(m.cpu_percent,0) >= 85 OR COALESCE(m.memory_percent,0) >= 80 OR COALESCE(m.disk_percent,0) >= 85)`)
 	case "offline":
 		where = append(where, "h.status = 'offline'")
 	case "alerts":

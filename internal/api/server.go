@@ -8,6 +8,8 @@ import (
 	"encoding/pem"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -57,7 +59,7 @@ func NewServer(cfg config.Config, st *store.Store, key []byte, authority *pki.Au
 	s := &Server{Cfg: cfg, Store: st, Key: key, PKI: authority, VM: vm, Proxy: proxy, Log: log, loginLimiter: newLoginLimiter()}
 	s.setupToken = cfg.SetupToken
 	if s.setupToken == "" {
-		if tok, err := secure.RandomToken(24); err == nil {
+		if tok, err := secure.RandomToken(32); err == nil {
 			s.setupToken = "setup_" + tok
 			s.setupGenerated = true
 		}
@@ -65,7 +67,16 @@ func NewServer(cfg config.Config, st *store.Store, key []byte, authority *pki.Au
 	var initialized bool
 	_ = st.Pool.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM config.users)`).Scan(&initialized)
 	if !initialized && s.setupGenerated {
-		log.Warn("first-run setup token generated; use it once to create the administrator", "setup_token", s.setupToken)
+		path := filepath.Join(cfg.DataDir, "setup-token.txt")
+		if err := os.MkdirAll(cfg.DataDir, 0o700); err == nil {
+			if werr := os.WriteFile(path, []byte(s.setupToken+"\n"), 0o600); werr == nil {
+				log.Warn("first-run setup token generated; read it from the 0600 file and use it once", "setup_token_file", path)
+			} else {
+				log.Error("first-run setup token generated but could not be written; set MICROMGR_SETUP_TOKEN", "setup_token_file", path, "error", werr)
+			}
+		} else {
+			log.Error("first-run setup token generated but data directory is unavailable; set MICROMGR_SETUP_TOKEN", "error", err)
+		}
 	}
 	return s
 }

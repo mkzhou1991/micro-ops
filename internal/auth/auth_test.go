@@ -60,6 +60,19 @@ func TestTOTPRFC6238Vector(t *testing.T) {
 	}
 }
 
+func TestVerifyTOTPStepReturnsMatchedStep(t *testing.T) {
+	secret := "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	now := time.Unix(120, 0).UTC()
+	code, _ := totpCode(secret, now)
+	step, ok := VerifyTOTPStep(secret, code, now)
+	if !ok || step != now.Unix()/30 {
+		t.Fatalf("step=%d ok=%v", step, ok)
+	}
+	if _, ok := VerifyTOTPStep(secret, "000000", now); ok {
+		t.Fatal("invalid code accepted")
+	}
+}
+
 func TestRBACRolesAndTokens(t *testing.T) {
 	if !PermissionSet("admin")["*"] {
 		t.Fatal("admin should be wildcard")
@@ -83,5 +96,22 @@ func TestRBACRolesAndTokens(t *testing.T) {
 	perms = IntersectTokenPermissions("operator", []string{"alerts:write", "hosts:read"})
 	if !perms[PermAlertsManage] || !perms[PermHostsRead] || len(perms) != 2 {
 		t.Fatalf("unexpected operator token permissions: %v", perms)
+	}
+}
+
+func TestAdminAPITokenDoesNotGainWildcard(t *testing.T) {
+	p := &Principal{
+		Role: "admin", AuthType: "token",
+		Permissions: IntersectTokenPermissions("admin", []string{"hosts:read"}),
+	}
+	if !p.Can(PermHostsRead) {
+		t.Fatal("scoped admin token should keep its granted read permission")
+	}
+	if p.Can(PermAlertsManage) || p.Can(PermUsersManage) || p.Can(PermPortACLManage) {
+		t.Fatal("scoped admin token must not inherit wildcard admin permissions")
+	}
+	sessionAdmin := &Principal{Role: "admin", AuthType: "session"}
+	if !sessionAdmin.Can(PermPortACLManage) {
+		t.Fatal("interactive admin should have wildcard permissions")
 	}
 }

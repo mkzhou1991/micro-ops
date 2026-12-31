@@ -31,6 +31,11 @@ func (p *Principal) Can(permission string) bool {
 	if p == nil {
 		return false
 	}
+	// API tokens never inherit the role's wildcard: their effective
+	// permissions are already the intersection with the token scope list.
+	if p.AuthType == "token" {
+		return p.Permissions[permission]
+	}
 	if p.Role == "admin" {
 		return true
 	}
@@ -38,5 +43,15 @@ func (p *Principal) Can(permission string) bool {
 }
 
 func (p *Principal) HasGlobalScope() bool {
-	return p != nil && (p.Role == "admin" || len(p.ScopeGroups) == 0)
+	// Only administrators have an implicit global host scope. For operator /
+	// viewer accounts an empty scope_groups list means "no host groups", not
+	// "all hosts"; secure-by-default scope handling relies on this method.
+	return p != nil && p.Role == "admin"
+}
+
+// IsAdminSession is true only for an interactive administrator. API tokens
+// never get owner-bypass or privileged admin capabilities, even when issued
+// to an admin user.
+func (p *Principal) IsAdminSession() bool {
+	return p != nil && p.Role == "admin" && p.AuthType != "token"
 }

@@ -42,17 +42,25 @@ func totpCode(secret string, t time.Time) (string, error) {
 
 // VerifyTOTP accepts the current step and one step on either side.
 func VerifyTOTP(secret, code string, now time.Time) bool {
+	_, ok := VerifyTOTPStep(secret, code, now)
+	return ok
+}
+
+// VerifyTOTPStep returns the matched 30-second time step so callers can store
+// it and reject replay of the same code within its validity window.
+func VerifyTOTPStep(secret, code string, now time.Time) (int64, bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != 6 {
-		return false
+		return 0, false
 	}
 	for _, delta := range []int{-1, 0, 1} {
-		want, err := totpCode(secret, now.Add(time.Duration(delta)*30*time.Second))
+		at := now.Add(time.Duration(delta) * 30 * time.Second)
+		want, err := totpCode(secret, at)
 		if err == nil && hmac.Equal([]byte(want), []byte(code)) {
-			return true
+			return at.Unix() / 30, true
 		}
 	}
-	return false
+	return 0, false
 }
 
 func OTPAuthURI(issuer, account, secret string) string {

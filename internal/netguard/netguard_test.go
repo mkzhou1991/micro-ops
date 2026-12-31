@@ -19,6 +19,9 @@ func TestValidateURLBlocksSSRF(t *testing.T) {
 		"file:///etc/passwd",
 		"gopher://127.0.0.1:6379/",
 		"http://user:pass@example.com/",
+		"http://240.0.0.1/",
+		"http://192.0.2.10/",
+		"http://[64:ff9b::7f00:1]/",
 	}
 	for _, raw := range blocked {
 		if _, err := ValidateURL(context.Background(), raw, nil); err == nil {

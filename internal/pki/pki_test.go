@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -64,5 +66,20 @@ func TestLoadOrCreatePersistsAndSigns(t *testing.T) {
 	}
 	if _, _, _, _, err := ca.SignCSR([]byte("not a csr"), "h_bad", time.Hour); err == nil {
 		t.Fatal("invalid CSR accepted")
+	}
+}
+
+func TestIncompleteCAMaterialIsNotSilentlyRotated(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := LoadOrCreate(dir, []string{"localhost"}); err != nil {
+		t.Fatal(err)
+	}
+	// Remove only the CA key; the next start must fail instead of generating a
+	// new CA that would break every existing agent certificate.
+	if err := os.Remove(filepath.Join(dir, "pki", "ca.key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreate(dir, []string{"localhost"}); err == nil {
+		t.Fatal("expected error when CA key is missing but CA certificate exists")
 	}
 }
