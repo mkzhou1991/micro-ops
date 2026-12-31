@@ -1,0 +1,262 @@
+{
+  "views": [
+    {
+      "view": "map",
+      "title": "一个面板看清服务器，安全地把处置做完，并留下可追溯的审计",
+      "cards": 0,
+      "textLen": 7108,
+      "crumb": "功能全景",
+      "bell": "13"
+    },
+    {
+      "view": "compare",
+      "title": "商业化功能对比",
+      "cards": 0,
+      "textLen": 2414,
+      "crumb": "商业化对比",
+      "bell": "13"
+    },
+    {
+      "view": "dashboard",
+      "title": "运营总览",
+      "cards": 8,
+      "textLen": 4679,
+      "crumb": "运营总览",
+      "bell": "13"
+    },
+    {
+      "view": "selfmon",
+      "title": "平台自监控",
+      "cards": 2,
+      "textLen": 988,
+      "crumb": "平台自监控",
+      "bell": "13"
+    },
+    {
+      "view": "timeline",
+      "title": "变更与故障时间线",
+      "cards": 1,
+      "textLen": 907,
+      "crumb": "变更与故障时间线",
+      "bell": "13"
+    },
+    {
+      "view": "hosts",
+      "title": "主机与接入",
+      "cards": 1,
+      "textLen": 2661,
+      "crumb": "主机与接入",
+      "bell": "13"
+    },
+    {
+      "view": "host-detail",
+      "title": "web-01 · Nginx 网关",
+      "cards": 4,
+      "textLen": 1221,
+      "crumb": "主机详情 · web-01",
+      "bell": "13"
+    },
+    {
+      "view": "probes",
+      "title": "探针与证书",
+      "cards": 0,
+      "textLen": 811,
+      "crumb": "探针与证书",
+      "bell": "13"
+    },
+    {
+      "view": "network",
+      "title": "网络与端口",
+      "cards": 3,
+      "textLen": 2498,
+      "crumb": "网络与端口",
+      "bell": "13"
+    },
+    {
+      "view": "threats",
+      "title": "威胁告警",
+      "cards": 2,
+      "textLen": 2374,
+      "crumb": "威胁告警",
+      "bell": "13"
+    },
+    {
+      "view": "alerts",
+      "title": "告警中心",
+      "cards": 13,
+      "textLen": 1479,
+      "crumb": "告警中心",
+      "bell": "13"
+    },
+    {
+      "view": "alert-detail",
+      "title": "告警详情 · 磁盘使用率过高",
+      "cards": 2,
+      "textLen": 1593,
+      "crumb": "告警详情 · A-2041",
+      "bell": "13"
+    },
+    {
+      "view": "runbooks",
+      "title": "剧本与受控动作",
+      "cards": 5,
+      "textLen": 1435,
+      "crumb": "剧本与受控动作",
+      "bell": "13"
+    },
+    {
+      "view": "batch",
+      "title": "批量执行",
+      "cards": 2,
+      "textLen": 2085,
+      "crumb": "批量执行",
+      "bell": "13"
+    },
+    {
+      "view": "tasks",
+      "title": "任务中心",
+      "cards": 1,
+      "textLen": 1204,
+      "crumb": "任务中心",
+      "bell": "13"
+    },
+    {
+      "view": "ssh",
+      "title": "Web SSH",
+      "cards": 1,
+      "textLen": 810,
+      "crumb": "Web SSH",
+      "bell": "13"
+    },
+    {
+      "view": "disk",
+      "title": "磁盘与文件",
+      "cards": 2,
+      "textLen": 1080,
+      "crumb": "磁盘与文件",
+      "bell": "13"
+    },
+    {
+      "view": "backup",
+      "title": "备份与恢复",
+      "cards": 3,
+      "textLen": 1879,
+      "crumb": "备份与恢复",
+      "bell": "13"
+    },
+    {
+      "view": "security",
+      "title": "安全基线 · 补丁与漏洞（只读）",
+      "cards": 2,
+      "textLen": 1236,
+      "crumb": "安全基线",
+      "bell": "13"
+    },
+    {
+      "view": "iam",
+      "title": "用户与权限",
+      "cards": 2,
+      "textLen": 1309,
+      "crumb": "用户与权限",
+      "bell": "13"
+    },
+    {
+      "view": "audit",
+      "title": "审计中心",
+      "cards": 0,
+      "textLen": 1384,
+      "crumb": "审计中心",
+      "bell": "13"
+    },
+    {
+      "view": "copilot",
+      "title": "AI 运维 Copilot",
+      "cards": 1,
+      "textLen": 1458,
+      "crumb": "AI Copilot",
+      "bell": "13"
+    }
+  ],
+  "failures": [],
+  "notes": [
+    "dashboard has no 接入主机 button",
+    "hosts page keeps 接入主机 button",
+    "per-NIC realtime table moved to host detail → metrics (web-01: 2 NICs)",
+    "host network tab: only its 3 ports + host-scoped live flows (source/dest, packets, duration)",
+    "host flow direction filter (inbound) hides outbound C2 flow",
+    "hosts list has direct network-tab shortcut per host",
+    "host processes tab: /proc snapshot with service/container/port mapping (web-01 12 sample processes, incl. rsync)",
+    "process sort by memory puts php-fpm master (PID 2011) first",
+    "process detail modal shows cmdline, listening ports and live connections",
+    "protected process (sshd PID 812) refuses kill",
+    "end process preview → SIGTERM job → success + audit (J-1083)",
+    "offline host shows last process snapshot (db-01 postgres) and disables refresh",
+    "offline host network view stays frozen on last snapshot (no live timestamp / graph refresh)",
+    "alert AI analysis OK",
+    "action preview → confirm → job success → audit OK: {\"status\":\"success\",\"audit0\":\"JOB_RESULT\",\"audit1\":\"ACTION_EXECUTE\"}",
+    "offline host action rejected in preview OK",
+    "audit chain verify OK then tamper detected: 从 seq 105（2026-12-31 12:10:04 · ALERT_RESOLVE）起哈",
+    "Copilot read-only dialogue with tools + citations + refusal OK",
+    "Web SSH gate → authorize → demo terminal → disconnect OK",
+    "batch preview → execute → tasks OK",
+    "probe SSRF metadata literal rejected; valid demo probe created",
+    "live access view: source→dest sessions incl. 10.0.10.31:50889 → 10.0.10.211:22 with packets/duration",
+    "live flow updates every 2s (FL-01 duration/packets increase)",
+    "pause refresh freezes live counters",
+    "global flow host filter (web-01) excludes docker-01 C2 flow",
+    "global flow direction filter (outbound) shows web-01 → db-01:5432",
+    "flow detail modal shows 5-tuple, packets/bytes and duration",
+    "global ports host filter (web-01) shows exactly 3 ports, excludes 8080",
+    "threat sync → ack/false-positive; port baseline set → linked threat acked; network/ports tabs OK",
+    "host-to-host topology: 4 A→B edges / 6 clickable nodes; two-sided flow deduped (FL-04 kept, FL-10 not double counted)",
+    "topology updates live every 2s (web-01 → docker-01 packets/bytes increase)",
+    "topology edge click → flow detail (web-01 → docker-01, reverse proxy to shop-web 8080)",
+    "port table shows access-policy column + group management entry",
+    "ACL group manager lists IP & host groups + create form",
+    "new IP group saved (10.88.0.0/24) + ACL_GROUP_CREATE audit",
+    "custom ACL group removed + audit",
+    "allowlist policy requires ≥1 allow group (rejected before Job)",
+    "port ACL allowlist by groups + extra deny group applied → Job success + audit (J-1086)",
+    "port ACL local-only applied on PT-03 (443) → Job success + audit",
+    "offline host DB-01 port policy modal disabled (host_offline)",
+    "guide + search OK",
+    "mobile screenshots captured",
+    "120-host dashboard: 20 cards + 6 attention cards (of 40) + 6 groups; dynamic counts; search/filter/group click OK",
+    "300-host scale: 20 cards + 6 attention cards (of 90) + 6 groups; page height 4026→4029px; dashboard render 17ms; paging/search/group/host tabs/batch/ACL host filter OK"
+  ],
+  "scale": {
+    "120": {
+      "counts": {
+        "total": 120,
+        "online": 116,
+        "offline": 3,
+        "pending": 1,
+        "activeAlerts": 13
+      },
+      "attentionTotal": 40,
+      "cards": 20,
+      "attnCards": 6,
+      "groups": 6,
+      "bodyHeight": 4026,
+      "textLen": 4711
+    },
+    "300": {
+      "counts": {
+        "total": 300,
+        "online": 295,
+        "offline": 4,
+        "pending": 1,
+        "activeAlerts": 20
+      },
+      "attentionTotal": 90,
+      "cards": 20,
+      "attnCards": 6,
+      "groups": 6,
+      "bodyHeight": 4029,
+      "textLen": 4729,
+      "renderMs": 17
+    }
+  },
+  "exceptions": [],
+  "consoleErrors": []
+}
