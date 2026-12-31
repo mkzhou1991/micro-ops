@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/mkzhou1991/micro-ops/gen/agentv1"
+	"google.golang.org/protobuf/proto"
 )
 
 const actionDedupTTL = 24 * time.Hour
@@ -51,8 +52,8 @@ func (a *Agent) beginAction(jobID string) (*agentv1.ActionResult, bool) {
 	a.pruneActionHistoryLocked(now)
 	if entry, ok := a.actionHistory[jobID]; ok {
 		if entry.result != nil {
-			copyRes := *entry.result
-			return &copyRes, true
+			copyRes, _ := proto.Clone(entry.result).(*agentv1.ActionResult)
+			return copyRes, true
 		}
 		if entry.inFlight {
 			return nil, true
@@ -72,7 +73,7 @@ func (a *Agent) finishAction(jobID string, res *agentv1.ActionResult) {
 		delete(a.actionHistory, jobID)
 		return
 	}
-	copyRes := *res
-	a.actionHistory[jobID] = &agentActionEntry{result: &copyRes, completed: time.Now()}
+	copyRes, _ := proto.Clone(res).(*agentv1.ActionResult)
+	a.actionHistory[jobID] = &agentActionEntry{result: copyRes, completed: time.Now()}
 	a.pruneActionHistoryLocked(time.Now())
 }
