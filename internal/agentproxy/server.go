@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -72,6 +73,38 @@ type Server struct {
 	onActionEvent  func(hostID string, ev *agentv1.ActionEvent)
 	onActionResult func(hostID string, res *agentv1.ActionResult)
 	onHostStatus   func(hostID, status string)
+
+	scrapeCount         atomic.Int64
+	scrapeFailureCount  atomic.Int64
+	scrapeDurationNanos atomic.Int64
+	samplesAccepted     atomic.Int64
+	samplesRejected     atomic.Int64
+	importFailureCount  atomic.Int64
+}
+
+// IngestStats is a snapshot of cumulative scrape/ingest counters exposed by
+// the control-plane /metrics endpoint and self-monitoring page.
+type IngestStats struct {
+	ScrapesTotal          int64
+	ScrapesFailed         int64
+	ImportFailures        int64
+	SamplesAccepted       int64
+	SamplesRejected       int64
+	ScrapeDurationSeconds float64
+}
+
+func (s *Server) IngestStats() IngestStats {
+	if s == nil {
+		return IngestStats{}
+	}
+	return IngestStats{
+		ScrapesTotal:          s.scrapeCount.Load(),
+		ScrapesFailed:         s.scrapeFailureCount.Load(),
+		ImportFailures:        s.importFailureCount.Load(),
+		SamplesAccepted:       s.samplesAccepted.Load(),
+		SamplesRejected:       s.samplesRejected.Load(),
+		ScrapeDurationSeconds: float64(s.scrapeDurationNanos.Load()) / float64(time.Second),
+	}
 }
 
 func New(st *store.Store, authority *pki.Authority, vm *vmetrics.Client, log *slog.Logger, scrapeInterval, heartbeatTimeout time.Duration) *Server {

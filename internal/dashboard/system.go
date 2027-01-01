@@ -19,8 +19,9 @@ type databaseStatus struct {
 	LatencyMS float64 `json:"latency_ms"`
 }
 
-type victoriaMetricsStatus struct {
-	OK bool `json:"ok"`
+type metricsStoreStatus struct {
+	OK      bool   `json:"ok"`
+	Backend string `json:"backend,omitempty"`
 }
 
 type caSummary struct {
@@ -29,19 +30,19 @@ type caSummary struct {
 }
 
 func (h *handler) handleSystemHealth(w http.ResponseWriter, r *http.Request) {
-	db, vm := h.checkDependencies(r.Context())
+	db, ms := h.checkDependencies(r.Context())
 	status := "ok"
-	if !db.OK || !vm.OK {
+	if !db.OK || !ms.OK {
 		status = "degraded"
 	}
 	// The VictoriaMetrics URL is intentionally never returned: it may embed
 	// internal addresses or credentials.
 	api.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":          status,
-		"version":         api.Version,
-		"time":            time.Now().UTC(),
-		"database":        db,
-		"victoriametrics": vm,
+		"status":        status,
+		"version":       api.Version,
+		"time":          time.Now().UTC(),
+		"database":      db,
+		"metrics_store": ms,
 	})
 }
 
@@ -66,18 +67,18 @@ func (h *handler) pingDatabase(ctx context.Context) databaseStatus {
 	return databaseStatus{OK: err == nil, LatencyMS: latency}
 }
 
-func (h *handler) pingVictoriaMetrics(ctx context.Context) victoriaMetricsStatus {
+func (h *handler) pingMetricsStore(ctx context.Context) metricsStoreStatus {
 	if h.s == nil || h.s.VM == nil {
-		return victoriaMetricsStatus{}
+		return metricsStoreStatus{}
 	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return victoriaMetricsStatus{OK: h.s.VM.Health(pctx) == nil}
+	return metricsStoreStatus{OK: h.s.VM.Health(pctx) == nil, Backend: h.s.VM.BackendName()}
 }
 
-func (h *handler) checkDependencies(ctx context.Context) (databaseStatus, victoriaMetricsStatus) {
+func (h *handler) checkDependencies(ctx context.Context) (databaseStatus, metricsStoreStatus) {
 	var db databaseStatus
-	var vm victoriaMetricsStatus
+	var ms metricsStoreStatus
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
@@ -86,10 +87,10 @@ func (h *handler) checkDependencies(ctx context.Context) (databaseStatus, victor
 	}()
 	go func() {
 		defer wg.Done()
-		vm = h.pingVictoriaMetrics(ctx)
+		ms = h.pingMetricsStore(ctx)
 	}()
 	wg.Wait()
-	return db, vm
+	return db, ms
 }
 
 // caInfoFromPEM returns the SHA-256 fingerprint of the CA certificate's DER
@@ -111,7 +112,7 @@ func caInfoFromPEM(pemBytes []byte) (string, *time.Time) {
 
 func (h *handler) handleSelfMonitoring(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	db, vm := h.checkDependencies(ctx)
+	db, ms := h.checkDependencies(ctx)
 
 	var agentsOnline, hostsTotal int
 	var jobsQueued, jobsActive, alertsActive int
@@ -176,9 +177,9 @@ func (h *handler) handleSelfMonitoring(w http.ResponseWriter, r *http.Request) {
 	if db.OK {
 		dbState = "ok"
 	}
-	vmState := "unavailable"
-	if vm.OK {
-		vmState = "ok"
+	msState := "unavailable"
+	if ms.OK {
+		msState = "ok"
 	}
 	backupState := "unknown"
 	if lastStatus != "" {
@@ -190,9 +191,22 @@ func (h *handler) handleSelfMonitoring(w http.ResponseWriter, r *http.Request) {
 	}
 	services := []map[string]any{
 		{"name": "database", "status": dbState, "detail": "PostgreSQL"},
-		{"name": "victoriametrics", "status": vmState, "detail": "VictoriaMetrics"},
+		{"name": "metrics_store", "status": msState, "detail": ms.Backend},
 		{"name": "backup", "status": backupState, "detail": "平台备份"},
 		{"name": "agent_gateway", "status": gatewayState, "detail": "Agent 接入网关"},
+	}
+	ingest := map[string]any{}
+	if h.s != nil && h.s.Proxy != nil {
+		st := h.s.Proxy.IngestStats()
+		ingest = map[string]any{
+			"scrapes_total": st.ScrapesTotal, "scrapes_failed": st.ScrapesFailed,
+			"import_failures": st.ImportFailures, "samples_accepted": st.SamplesAccepted,
+			"samples_rejected": st.SamplesRejected, "scrape_duration_seconds": st.ScrapeDurationSeconds,
+		}
+	}
+	retentionDays := 0
+	if h.s != nil {
+		retentionDays = h.s.Cfg.MetricsRetentionDays
 	}
 
 	api.WriteJSON(w, http.StatusOK, map[string]any{
@@ -205,7 +219,9 @@ func (h *handler) handleSelfMonitoring(w http.ResponseWriter, r *http.Request) {
 		"jobs_active":             jobsActive,
 		"alerts_active":           alertsActive,
 		"database":                db,
-		"victoriametrics":         vm,
+		"metrics_store":           ms,
+		"metrics_retention_days":  retentionDays,
+		"ingest":                  ingest,
 		"backup": map[string]any{
 			"last_status":     lastStatus,
 			"last_success_at": lastSuccess,

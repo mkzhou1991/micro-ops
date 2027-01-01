@@ -36,6 +36,7 @@ type Server struct {
 	setupGenerated bool
 	loginLimiter   *loginLimiter
 	features       []Feature
+	startedAt      time.Time
 }
 
 // Version is overridden at build time via -ldflags "-X ...".
@@ -56,7 +57,7 @@ type Feature struct {
 }
 
 func NewServer(cfg config.Config, st *store.Store, key []byte, authority *pki.Authority, vm *vmetrics.Client, proxy *agentproxy.Server, log *slog.Logger) *Server {
-	s := &Server{Cfg: cfg, Store: st, Key: key, PKI: authority, VM: vm, Proxy: proxy, Log: log, loginLimiter: newLoginLimiter()}
+	s := &Server{Cfg: cfg, Store: st, Key: key, PKI: authority, VM: vm, Proxy: proxy, Log: log, loginLimiter: newLoginLimiter(), startedAt: time.Now().UTC()}
 	s.setupToken = cfg.SetupToken
 	if s.setupToken == "" {
 		if tok, err := secure.RandomToken(32); err == nil {
@@ -150,41 +151,24 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	dbOK := s.Store.Pool.Ping(ctx) == nil
-	vmOK := s.VM != nil && s.VM.Health(ctx) == nil
+	metricsOK := s.VM != nil && s.VM.Health(ctx) == nil
 	status := http.StatusOK
 	state := "ready"
 	if !dbOK {
 		status, state = http.StatusServiceUnavailable, "unavailable"
-	} else if !vmOK {
+	} else if !metricsOK {
 		state = "degraded"
 	}
-	writeJSON(w, status, map[string]any{"status": state, "database": dbOK, "victoriametrics": vmOK, "time": time.Now().UTC()})
-}
-
-func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	// Only loopback callers may scrape the self-monitoring endpoint unless a
-	// token is supplied; host header alone is not trusted.
-	p, err := s.authenticate(r)
-	if err != nil && clientIP(r) != "127.0.0.1" && clientIP(r) != "::1" {
-		writeError(w, r, http.StatusUnauthorized, "auth.required", "authentication required")
-		return
+	metricsBackend := ""
+	if s.VM != nil {
+		metricsBackend = s.VM.BackendName()
 	}
-	_ = p
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	var agentsOnline, hostsTotal int
-	_ = s.Store.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='online'), count(*) FROM config.hosts`).Scan(&agentsOnline, &hostsTotal)
-	var jobsQueued, jobsRunning int
-	_ = s.Store.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='queued'), count(*) FILTER (WHERE status IN ('dispatched','running')) FROM jobs.jobs`).Scan(&jobsQueued, &jobsRunning)
-	var alertsActive int
-	_ = s.Store.Pool.QueryRow(ctx, `SELECT count(*) FROM config.alert_instances WHERE status IN ('pending','firing','acked')`).Scan(&alertsActive)
-	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	_, _ = w.Write([]byte("# HELP micromgr_agents_online Approved hosts with an active agent tunnel\n# TYPE micromgr_agents_online gauge\n"))
-	_, _ = w.Write([]byte("micromgr_agents_online " + itoa(agentsOnline) + "\n"))
-	_, _ = w.Write([]byte("micromgr_hosts_total " + itoa(hostsTotal) + "\n"))
-	_, _ = w.Write([]byte("micromgr_jobs_queued " + itoa(jobsQueued) + "\n"))
-	_, _ = w.Write([]byte("micromgr_jobs_active " + itoa(jobsRunning) + "\n"))
-	_, _ = w.Write([]byte("micromgr_alerts_active " + itoa(alertsActive) + "\n"))
+	writeJSON(w, status, map[string]any{
+		"status": state, "database": dbOK,
+		"metrics_store":   map[string]any{"ok": metricsOK, "backend": metricsBackend},
+		"victoriametrics": metricsOK, // deprecated alias kept for API clients
+		"time":            time.Now().UTC(),
+	})
 }
 
 func itoa(n int) string {

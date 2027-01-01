@@ -85,7 +85,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	vm := vmetrics.New(cfg.VMURL)
+	vm := vmetrics.NewWithBackend(cfg.MetricsBackend, cfg.VMURL)
 	proxy := agentproxy.New(st, authority, vm, log, cfg.ScrapeInterval, cfg.HeartbeatTimeout)
 	srv := api.NewServer(cfg, st, key, authority, vm, proxy, log)
 	api.SetVersion(version)

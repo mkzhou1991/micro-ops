@@ -745,6 +745,19 @@ export interface SelfMonitoring {
   jobs_active?: number;
   alerts_active?: number;
   database?: { ok: boolean; latency_ms?: number };
+  /** New canonical field since v1.0: backend is "prometheus" or "victoriametrics". */
+  metrics_store?: { ok: boolean; backend?: string };
+  /** Retention configured for the metrics store, in days. */
+  metrics_retention_days?: number;
+  ingest?: {
+    scrapes_total?: number;
+    scrapes_failed?: number;
+    import_failures?: number;
+    samples_accepted?: number;
+    samples_rejected?: number;
+    scrape_duration_seconds?: number;
+  };
+  /** Deprecated alias retained for older servers. */
   victoriametrics?: { ok: boolean; url?: string };
   backup?: { last_status?: string; last_success_at?: string | null; last_size_bytes?: number };
   ca?: { fingerprint?: string; not_after?: string | null };

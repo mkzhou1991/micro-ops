@@ -54,6 +54,11 @@ func (s *Server) dispatchDueScrapes(ctx context.Context) {
 }
 
 func (s *Server) scrapeHost(ctx context.Context, hostID, hostName string) {
+	started := time.Now()
+	defer func() {
+		s.scrapeCount.Add(1)
+		s.scrapeDurationNanos.Add(time.Since(started).Nanoseconds())
+	}()
 	reqCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	res, err := s.Scrape(reqCtx, hostID, 9*time.Second)
@@ -61,6 +66,7 @@ func (s *Server) scrapeHost(ctx context.Context, hostID, hostName string) {
 		err = errors.New(res.Error)
 	}
 	if err != nil {
+		s.scrapeFailureCount.Add(1)
 		_, _ = s.Store.Pool.Exec(context.Background(), `UPDATE config.hosts
 			SET last_scrape_at=now(), last_scrape_ok=false, last_scrape_error=$2 WHERE id=$1`, hostID, truncate(err.Error(), 300))
 		s.Log.Debug("scrape failed", "host_id", hostID, "error", err)
@@ -68,21 +74,29 @@ func (s *Server) scrapeHost(ctx context.Context, hostID, hostName string) {
 	}
 	rawSamples, err := metrics.ParsePrometheusText(res.PrometheusText)
 	if err != nil {
+		s.scrapeFailureCount.Add(1)
 		_, _ = s.Store.Pool.Exec(context.Background(), `UPDATE config.hosts
 			SET last_scrape_at=now(), last_scrape_ok=false, last_scrape_error=$2 WHERE id=$1`, hostID, truncate("parse: "+err.Error(), 300))
 		return
 	}
 	samples := metrics.ValidateAgentSamples(rawSamples)
+	s.samplesAccepted.Add(int64(len(samples)))
+	if rejected := len(rawSamples) - len(samples); rejected > 0 {
+		s.samplesRejected.Add(int64(rejected))
+	}
 	if len(samples) == 0 {
+		s.scrapeFailureCount.Add(1)
 		_, _ = s.Store.Pool.Exec(context.Background(), `UPDATE config.hosts
 			SET last_scrape_at=now(), last_scrape_ok=false, last_scrape_error='no allowed samples' WHERE id=$1`, hostID)
 		return
 	}
 	now := time.Now().UTC()
 	if err := s.VM.Import(reqCtx, hostID, hostName, samples, now); err != nil {
+		s.scrapeFailureCount.Add(1)
+		s.importFailureCount.Add(1)
 		_, _ = s.Store.Pool.Exec(context.Background(), `UPDATE config.hosts
 			SET last_scrape_at=now(), last_scrape_ok=false, last_scrape_error=$2 WHERE id=$1`, hostID, truncate("vm: "+err.Error(), 300))
-		s.Log.Warn("victoriametrics import failed", "host_id", hostID, "error", err)
+		s.Log.Warn("metrics store import failed", "host_id", hostID, "backend", s.VM.BackendName(), "error", err)
 		return
 	}
 	if err := s.updateLatest(ctx, hostID, samples, now); err != nil {
