@@ -40,7 +40,7 @@ type Server struct {
 }
 
 // Version is overridden at build time via -ldflags "-X ...".
-var Version = "0.1.0-dev"
+var Version = "1.0.0"
 
 func SetVersion(v string) {
 	if v != "" {

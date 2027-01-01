@@ -1,5 +1,7 @@
 # MicroOps 部署与运维指南
 
+> **v1.0.0 部署变更（优先于下文历史基线）**：默认 Compose（[`deploy/docker-compose.yml`](../deploy/docker-compose.yml)）已切换为 **PostgreSQL 16 + Prometheus 3.5.0 + 控制面**，默认指标/告警保留 400 天；必填 `MICROMGR_METRICS_SCRAPE_TOKEN`，Prometheus 仅内部可达且调试端口绑定回环。Prometheus 快照备份通过只读挂载 `MICROMGR_PROMETHEUS_DATA_DIR=/prometheus` 完成，恢复用 `micromgrctl restore --prometheus-dir`。VictoriaMetrics 仍受支持，legacy 部署使用 [`deploy/docker-compose.victoriametrics.yml`](../deploy/docker-compose.victoriametrics.yml)。完整环境变量、容量与排障说明见 [Observability 手册](observability.md)；下文涉及旧版 VictoriaMetrics/30 天保留和旧 Compose 结构的描述作为历史基线保留，不再代表 v1.0 默认栈。
+
 > 适用版本：与 [ADR-020 Agent 拉模型](adr/ADR-020-agent-pull.md) 及当前仓库实现一致。  
 > 相关文件：[根 README 部署概述](../README.md)、[安全检查清单](security/security-checklist.md)、[策略示例](../deploy/policy.example.json)、[helper 单元](../deploy/systemd/micromgr-helper.service)、[agent 单元](../deploy/systemd/micromgr-agent.service)、[安装脚本](../scripts/install-agent.sh)、[运维 Runbook](operations/runbook.md)。  
 > 本文命令默认在仓库根目录执行；Linux 主机命令以 root 或 `sudo` 执行。**不要提交 `.env`、Token、口令或任何密钥。**

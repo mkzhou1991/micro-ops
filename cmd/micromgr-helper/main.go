@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-var version = "0.1.0-dev"
+var version = "1.0.0"
 
 func main() {
 	var socketPath, policyPath string

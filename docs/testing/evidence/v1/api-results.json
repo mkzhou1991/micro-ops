@@ -1,0 +1,421 @@
+{
+  "suite": "MicroOps v1.0 API acceptance suite",
+  "run_at": "2027-01-01T03:29:50.766490+00:00",
+  "target": "http://10.0.10.31:18083",
+  "test_host": {
+    "id": "h_755a6606e40d3f0a23b31f38",
+    "name": "host31",
+    "address": "10.0.10.31"
+  },
+  "summary": {
+    "total": 27,
+    "passed": 27,
+    "failed": 0
+  },
+  "results": [
+    {
+      "name": "auth.session_and_setup",
+      "status": "pass",
+      "duration_ms": 56,
+      "detail": "admin session, unauthenticated 401, initialized status + CA fingerprint present"
+    },
+    {
+      "name": "hosts.detail_services_containers_logs",
+      "status": "pass",
+      "duration_ms": 58,
+      "detail": {
+        "host": "host31",
+        "status": "online",
+        "agent_version": "1.0.0",
+        "raw_series": 233,
+        "services": 127,
+        "containers": 15,
+        "logs_available": true
+      }
+    },
+    {
+      "name": "hosts.metrics_long_range",
+      "status": "pass",
+      "duration_ms": 38,
+      "detail": {
+        "90d_cpu_points": 601,
+        "90d_span_days": 90.0,
+        "365d_series": 1,
+        "net_series": 1,
+        "invalid_metric": 422,
+        "invalid_range": 422
+      }
+    },
+    {
+      "name": "metrics.catalog",
+      "status": "pass",
+      "duration_ms": 11,
+      "detail": {
+        "catalog_items": 81,
+        "alertable": 45,
+        "categories": 7,
+        "storage": {
+          "backend": "prometheus",
+          "retention_days": 400,
+          "scrape_interval_seconds": 5
+        },
+        "host_options": 1
+      }
+    },
+    {
+      "name": "metrics.explore_90d",
+      "status": "pass",
+      "duration_ms": 8,
+      "detail": {
+        "points": 361,
+        "span_days": 90.0,
+        "step_seconds": 21600,
+        "query_ms": 3.156,
+        "series_total": 1
+      }
+    },
+    {
+      "name": "metrics.custom_100d_to_90d_ago",
+      "status": "pass",
+      "duration_ms": 6,
+      "detail": {
+        "points": 145,
+        "series": 1,
+        "labels": {
+          "device": "/dev/mapper/centos-root",
+          "fstype": "xfs",
+          "mountpoint": "/"
+        },
+        "unit": "bytes",
+        "oldest_point_days_ago": 91.0
+      }
+    },
+    {
+      "name": "metrics.ranges_24h_to_365d",
+      "status": "pass",
+      "duration_ms": 45,
+      "detail": {
+        "24h": {
+          "points": 288,
+          "step": 300
+        },
+        "7d": {
+          "points": 337,
+          "step": 1800
+        },
+        "30d": {
+          "points": 361,
+          "step": 7200
+        },
+        "90d": {
+          "points": 361,
+          "step": 21600
+        },
+        "180d": {
+          "points": 183,
+          "step": 43200
+        },
+        "365d": {
+          "points": 92,
+          "step": 86400
+        }
+      }
+    },
+    {
+      "name": "metrics.counter_rate_and_csv_export",
+      "status": "pass",
+      "duration_ms": 12,
+      "detail": {
+        "counter_series": 6,
+        "counter_points": 24,
+        "counter_unit": "B/s",
+        "rate_window": "5m0s",
+        "csv_rows": 337
+      }
+    },
+    {
+      "name": "metrics.explore_input_validation",
+      "status": "pass",
+      "duration_ms": 39,
+      "detail": [
+        "validation_failed",
+        "validation_failed",
+        "validation_failed",
+        "range_exceeds_retention",
+        "validation_failed",
+        "validation_failed",
+        "validation_failed",
+        "validation_failed"
+      ]
+    },
+    {
+      "name": "metrics.self_monitoring_and_scrape_auth",
+      "status": "pass",
+      "duration_ms": 66,
+      "detail": {
+        "metrics_text_bytes": 6227,
+        "no_token_status": 401,
+        "store": {
+          "ok": true,
+          "backend": "prometheus"
+        },
+        "samples_accepted": 699,
+        "scrapes_total": 3,
+        "ready_status": "ready"
+      }
+    },
+    {
+      "name": "alerts.history_ranges_and_events",
+      "status": "pass",
+      "duration_ms": 53,
+      "detail": {
+        "90d": {
+          "total": 3,
+          "hist": [
+            "al_hist_80d"
+          ]
+        },
+        "180d": {
+          "total": 4,
+          "hist": [
+            "al_hist_100d",
+            "al_hist_80d"
+          ]
+        },
+        "365d": {
+          "total": 5,
+          "hist": [
+            "al_hist_100d",
+            "al_hist_200d",
+            "al_hist_80d"
+          ]
+        },
+        "custom_110d_90d": [
+          "al_hist_100d"
+        ]
+      }
+    },
+    {
+      "name": "alerts.rule_validation",
+      "status": "pass",
+      "duration_ms": 16,
+      "detail": {
+        "rejected": [
+          "disk_read_bytes_total",
+          "not_a_metric",
+          "cpu_percent; drop table x"
+        ]
+      }
+    },
+    {
+      "name": "alerts.lifecycle_new_metric_ack_silence_resolve",
+      "status": "pass",
+      "duration_ms": 4094,
+      "detail": {
+        "rule": "v1-suite-memory-alert-bd1b5e",
+        "firing": true,
+        "ack": true,
+        "silenced": true,
+        "resolved": true,
+        "events": [
+          "firing",
+          "ack",
+          "resolved",
+          "notification_suppressed"
+        ],
+        "timeline_titles": [
+          "告警通知已抑制",
+          "告警已恢复",
+          "告警已确认",
+          "告警触发"
+        ]
+      }
+    },
+    {
+      "name": "alerts.silence_crud",
+      "status": "pass",
+      "duration_ms": 21,
+      "detail": {
+        "created": "sil_9caf24d66f80d24815103099",
+        "listed": true,
+        "deleted": true
+      }
+    },
+    {
+      "name": "probes.crud_and_http_test",
+      "status": "pass",
+      "duration_ms": 43,
+      "detail": {
+        "probe": "v1-suite-http-health-504fa",
+        "test_success": true,
+        "results": 1,
+        "disabled": true,
+        "deleted": true
+      }
+    },
+    {
+      "name": "probes.certificates_list",
+      "status": "pass",
+      "duration_ms": 6,
+      "detail": {
+        "certificates": 0
+      }
+    },
+    {
+      "name": "actions.runbook_preview_submit_job_idempotency_timeline",
+      "status": "pass",
+      "duration_ms": 1056,
+      "detail": {
+        "preview_id": "prev_525b53f610ee14d4a5ea439e",
+        "job_id": "job_a9f943bd9225e3ddc6dd0939",
+        "job_status": "success",
+        "idempotent_replay": true,
+        "timeline_job_events": 5
+      }
+    },
+    {
+      "name": "actions.input_validation",
+      "status": "pass",
+      "duration_ms": 11,
+      "detail": {
+        "invalid_action_preview": 404,
+        "unknown_job": 404
+      }
+    },
+    {
+      "name": "network.topology_flows_ports_acl_group_crud",
+      "status": "pass",
+      "duration_ms": 85,
+      "detail": {
+        "nodes": 1,
+        "flows": 4,
+        "interfaces": 4,
+        "host_ports": 20,
+        "acl_group_crud": true
+      }
+    },
+    {
+      "name": "processes.list_and_detail",
+      "status": "pass",
+      "duration_ms": 28,
+      "detail": {
+        "processes": 20,
+        "total": 276,
+        "detail_pid": 29783
+      }
+    },
+    {
+      "name": "threats.list_summary_detail_ack_intel",
+      "status": "pass",
+      "duration_ms": 42,
+      "detail": {
+        "total": 24,
+        "summary": {
+          "acked": 4,
+          "critical": 0,
+          "false_positive": 0,
+          "high": 0,
+          "ioc_count": 4,
+          "last_sync_at": null,
+          "medium": 24,
+          "open": 20
+        },
+        "acked": "thr_421190c910590214addb59b2"
+      }
+    },
+    {
+      "name": "iam.users_roles_tokens_audit",
+      "status": "pass",
+      "duration_ms": 208,
+      "detail": {
+        "users": 5,
+        "viewer_created_disabled": true,
+        "token_scope_enforced": true,
+        "revoked_token_401": true,
+        "audit_valid": true,
+        "audit_checked": 205,
+        "audit_export_bytes": 39559,
+        "anchors": 0
+      }
+    },
+    {
+      "name": "ai.local_diagnostics_conversation",
+      "status": "pass",
+      "duration_ms": 58,
+      "detail": {
+        "effective_mode": "local-rules",
+        "sse_bytes": 28925,
+        "messages": 2,
+        "answer_excerpt": "本地只读规则诊断（非大模型），仅基于工具数据。\n\n## 结论摘要\n- 主机 host31（h_755a6606e40d3f0a23b31f38）当前状态：online；环境：test；分组：测试·验证；角色：未设置。[1]\n- 告警：工具数据范围内有 5 条告警。\n- 指标最新观测：CPU 使用率 2.1%；1 分钟负载 0.22；内存使用率 53.9%；磁"
+      }
+    },
+    {
+      "name": "terminal.read_and_capability_gate",
+      "status": "pass",
+      "duration_ms": 40,
+      "detail": {
+        "sessions": 0,
+        "audit_sessions": 0,
+        "gate_status": 403,
+        "gate_code": "capability_disabled",
+        "capability_restored": false
+      }
+    },
+    {
+      "name": "backup.prometheus_snapshot_metadata_and_drill",
+      "status": "pass",
+      "duration_ms": 33,
+      "detail": {
+        "backup_id": "bk_401b1205002c5a86cdc8d5e5",
+        "size_bytes": 2120151,
+        "encrypted": true,
+        "metrics_backend": "prometheus",
+        "prometheus_snapshot": "20270101T031511Z-37da92b359896dd1",
+        "drill_status": "success"
+      }
+    },
+    {
+      "name": "dashboard.summary",
+      "status": "pass",
+      "duration_ms": 14,
+      "detail": {
+        "counts": {
+          "hosts_total": 1,
+          "online": 1,
+          "offline": 0,
+          "pending": 0,
+          "alerts_active": 0,
+          "alerts_critical": 0,
+          "alerts_warning": 0,
+          "certs_expiring": 0,
+          "threats_open": 19,
+          "jobs_active": 0,
+          "jobs_queued": 0,
+          "backups_last_status": "success"
+        },
+        "hosts_preview": 1,
+        "alerts_preview": 0
+      }
+    },
+    {
+      "name": "timeline.unified_sources_ranges_custom",
+      "status": "pass",
+      "duration_ms": 87,
+      "detail": {
+        "by_type": {
+          "host": 12,
+          "alert": 11,
+          "threat": 24,
+          "job": 5,
+          "audit": 0,
+          "backup": 0,
+          "config": 76,
+          "action": 5
+        },
+        "host_unified_total": 133,
+        "custom_100d_alert": true
+      }
+    }
+  ],
+  "run_version": "1.0.0"
+}

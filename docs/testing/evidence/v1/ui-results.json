@@ -1,0 +1,234 @@
+{
+  "suite": "MicroOps v1.0 browser UI E2E (Playwright Chromium)",
+  "run_at": "2027-01-01T03:30:25.972Z",
+  "target": "http://10.0.10.31:18083",
+  "test_host": {
+    "id": "h_755a6606e40d3f0a23b31f38",
+    "name": "host31",
+    "address": "10.0.10.31"
+  },
+  "viewport": "1440x1000 desktop + 390x844 mobile",
+  "summary": {
+    "total": 28,
+    "passed": 28,
+    "failed": 0,
+    "page_errors": 0,
+    "api_errors": 0
+  },
+  "results": [
+    {
+      "name": "auth.login_totp",
+      "status": "pass",
+      "duration_ms": 119,
+      "detail": "logged in, dashboard title=运营总览 · MicroOps 微管"
+    },
+    {
+      "name": "metrics.explorer_90d_charts_and_stats",
+      "status": "pass",
+      "duration_ms": 903,
+      "detail": {
+        "panels": 4,
+        "chart_paths": 2,
+        "legend": "host31\n2.3%",
+        "catalog_shown": 81
+      }
+    },
+    {
+      "name": "metrics.change_range_365d",
+      "status": "pass",
+      "duration_ms": 423,
+      "detail": " 2026-01-01 11:30:31 → 2027-01-01 11:30:31 步长 1 天 序列 1/1 查询 2 ms 后端 Prometheus"
+    },
+    {
+      "name": "metrics.catalog_add_remove_and_svg_update",
+      "status": "pass",
+      "duration_ms": 734,
+      "detail": {
+        "added": true,
+        "removed": true,
+        "panels": 4
+      }
+    },
+    {
+      "name": "metrics.custom_range_controls",
+      "status": "pass",
+      "duration_ms": 765,
+      "detail": {
+        "from": "2026-12-25T11:30"
+      }
+    },
+    {
+      "name": "metrics.csv_download",
+      "status": "pass",
+      "duration_ms": 228,
+      "detail": {
+        "filename": "micromgr_cpu_percent_90d.csv",
+        "bytes": 32189
+      }
+    },
+    {
+      "name": "metrics.custom_range_invalid_shows_error",
+      "status": "pass",
+      "duration_ms": 627,
+      "detail": "client-side validation shown"
+    },
+    {
+      "name": "alerts.history_filter_90d_180d",
+      "status": "pass",
+      "duration_ms": 1660,
+      "detail": "90d and 180d alert fixtures displayed"
+    },
+    {
+      "name": "alerts.detail_and_timeline_link",
+      "status": "pass",
+      "duration_ms": 1286,
+      "detail": {
+        "url_has_custom_window": true,
+        "events": true,
+        "overlay_chart": false,
+        "overlay_empty_state": true
+      }
+    },
+    {
+      "name": "timeline.unified_180d_metric_overlay",
+      "status": "pass",
+      "duration_ms": 1699,
+      "detail": {
+        "timeline_items": 100,
+        "overlay_metric": "memory_percent"
+      }
+    },
+    {
+      "name": "timeline.filter_job_and_alert",
+      "status": "pass",
+      "duration_ms": 1654,
+      "detail": "job + alert filters work"
+    },
+    {
+      "name": "timeline.link_to_metrics_center",
+      "status": "pass",
+      "duration_ms": 480,
+      "detail": {
+        "href": "/observability?metrics=memory_percent&hosts=h_755a6606e40d3f0a23b31f38&range=180d"
+      }
+    },
+    {
+      "name": "hosts.detail_metrics_90d",
+      "status": "pass",
+      "duration_ms": 1381,
+      "detail": {
+        "chart_paths": 11
+      }
+    },
+    {
+      "name": "selfmon.prometheus_backend_and_retention",
+      "status": "pass",
+      "duration_ms": 932,
+      "detail": "Prometheus store ok, retention 400/400 shown"
+    },
+    {
+      "name": "backup.page_lists_prometheus_backup_and_drill",
+      "status": "pass",
+      "duration_ms": 902,
+      "detail": "backup page rendered with records"
+    },
+    {
+      "name": "pages.smoke_hosts",
+      "status": "pass",
+      "duration_ms": 1097,
+      "detail": "rendered, chars=843, error_states=0"
+    },
+    {
+      "name": "pages.smoke_network",
+      "status": "pass",
+      "duration_ms": 1124,
+      "detail": "rendered, chars=810, error_states=0"
+    },
+    {
+      "name": "pages.smoke_probes",
+      "status": "pass",
+      "duration_ms": 1039,
+      "detail": "rendered, chars=554, error_states=0"
+    },
+    {
+      "name": "pages.smoke_runbooks",
+      "status": "pass",
+      "duration_ms": 1030,
+      "detail": "rendered, chars=1845, error_states=0"
+    },
+    {
+      "name": "pages.smoke_batch",
+      "status": "pass",
+      "duration_ms": 1039,
+      "detail": "rendered, chars=1306, error_states=0"
+    },
+    {
+      "name": "pages.smoke_jobs",
+      "status": "pass",
+      "duration_ms": 1090,
+      "detail": "rendered, chars=1746, error_states=0"
+    },
+    {
+      "name": "pages.smoke_ssh",
+      "status": "pass",
+      "duration_ms": 1038,
+      "detail": "rendered, chars=1321, error_states=0"
+    },
+    {
+      "name": "pages.smoke_threats",
+      "status": "pass",
+      "duration_ms": 1031,
+      "detail": "rendered, chars=5439, error_states=0"
+    },
+    {
+      "name": "pages.smoke_audit",
+      "status": "pass",
+      "duration_ms": 1037,
+      "detail": "rendered, chars=4130, error_states=0"
+    },
+    {
+      "name": "pages.smoke_iam",
+      "status": "pass",
+      "duration_ms": 1037,
+      "detail": "rendered, chars=1497, error_states=0"
+    },
+    {
+      "name": "pages.smoke_ai",
+      "status": "pass",
+      "duration_ms": 1119,
+      "detail": "rendered, chars=1211, error_states=0"
+    },
+    {
+      "name": "pages.smoke_settings",
+      "status": "pass",
+      "duration_ms": 1032,
+      "detail": "rendered, chars=791, error_states=0"
+    },
+    {
+      "name": "metrics.mobile_layout",
+      "status": "pass",
+      "duration_ms": 744,
+      "detail": "390px viewport renders without horizontal overflow"
+    }
+  ],
+  "page_errors": [],
+  "api_errors": [],
+  "screenshots": [
+    "01-login.png",
+    "02-dashboard.png",
+    "03-metrics-90d.png",
+    "04-alerts-history-180d.png",
+    "05-alert-detail-history.png",
+    "06-timeline-alert-custom.png",
+    "07-timeline-180d-metrics.png",
+    "08-host-metrics-90d.png",
+    "09-selfmon.png",
+    "10-backup.png",
+    "11-page-ai.png",
+    "11-page-hosts.png",
+    "11-page-jobs.png",
+    "11-page-network.png",
+    "12-metrics-mobile.png"
+  ],
+  "run_version": "1.0.0"
+}

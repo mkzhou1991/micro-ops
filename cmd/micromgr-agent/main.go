@@ -11,7 +11,7 @@ import (
 	"github.com/mkzhou1991/micro-ops/internal/agent"
 )
 
-var version = "0.1.0-dev"
+var version = "1.0.0"
 
 func main() {
 	var opts agent.Options
