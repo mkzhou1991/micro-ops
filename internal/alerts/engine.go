@@ -28,8 +28,9 @@ type Engine struct {
 	log     *slog.Logger
 	allowed []*net.IPNet
 
-	tick       time.Duration
-	workerTick time.Duration
+	tick          time.Duration
+	workerTick    time.Duration
+	retentionDays int
 
 	startOnce sync.Once
 }
@@ -61,7 +62,7 @@ func newEngine(s *api.Server) *Engine {
 	}
 	return &Engine{
 		s: s, log: log, allowed: allowed,
-		tick: tick, workerTick: time.Second,
+		tick: tick, workerTick: time.Second, retentionDays: s.Cfg.AlertRetentionDays,
 	}
 }
 
@@ -116,6 +117,7 @@ func (e *Engine) Start(ctx context.Context) {
 	e.startOnce.Do(func() {
 		go e.evalLoop(ctx)
 		go e.deliveryLoop(ctx)
+		go e.retentionLoop(ctx)
 	})
 }
 

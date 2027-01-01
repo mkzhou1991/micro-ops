@@ -135,6 +135,9 @@ export default function AlertsPage() {
   const tabParam = searchParams.get('tab');
   const statusParam = searchParams.get('status') ?? '';
   const severityParam = searchParams.get('severity') ?? '';
+  const rangeParam = searchParams.get('range') ?? '';
+  const fromParam = searchParams.get('from') ?? '';
+  const toParam = searchParams.get('to') ?? '';
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
   const isHistoryStatus = statusParam === 'resolved' || statusParam === 'silenced';
   const tab: AlertTab = tabParam && (TAB_KEYS as string[]).includes(tabParam)
@@ -160,10 +163,13 @@ export default function AlertsPage() {
 
   // ----- queries -----
   const alertsQuery = useQuery({
-    queryKey: ['alerts', 'list', { effectiveStatus, severity: severityParam, page }],
+    queryKey: ['alerts', 'list', { effectiveStatus, severity: severityParam, range: rangeParam, from: fromParam, to: toParam, page }],
     queryFn: ({ signal }) => api.get<Paginated<AlertItem>>(`/alerts${buildQuery({
       status: effectiveStatus || undefined,
       severity: severityParam || undefined,
+      range: rangeParam || undefined,
+      from: fromParam || undefined,
+      to: toParam || undefined,
       page,
       page_size: 20,
     })}`, { signal }),
@@ -690,8 +696,26 @@ export default function AlertsPage() {
                     {SEVERITIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                   </select>
                 </div>
-                {statusParam || severityParam ? (
-                  <Btn size="sm" onClick={() => updateParams({ status: undefined, severity: undefined, page: undefined })}>清除筛选</Btn>
+                <div>
+                  <label className="small muted" htmlFor="alert-range-filter" style={{ marginRight: 6 }}>时间</label>
+                  <select
+                    id="alert-range-filter"
+                    className="input"
+                    style={{ width: 170, display: 'inline-block' }}
+                    value={rangeParam}
+                    onChange={(e) => updateParams({ range: e.target.value || undefined, from: undefined, to: undefined, page: undefined })}
+                  >
+                    <option value="">全部历史</option>
+                    <option value="24h">最近 24 小时</option>
+                    <option value="7d">最近 7 天</option>
+                    <option value="30d">最近 30 天</option>
+                    <option value="90d">最近 90 天（3 个月）</option>
+                    <option value="180d">最近 180 天</option>
+                    <option value="365d">最近 365 天</option>
+                  </select>
+                </div>
+                {statusParam || severityParam || rangeParam ? (
+                  <Btn size="sm" onClick={() => updateParams({ status: undefined, severity: undefined, range: undefined, from: undefined, to: undefined, page: undefined })}>清除筛选</Btn>
                 ) : null}
                 <span className="small muted" style={{ marginLeft: 'auto' }}>
                   {alertsQuery.isFetching ? '正在刷新…' : `共 ${alertsQuery.data?.total ?? 0} 条告警`}
@@ -699,8 +723,8 @@ export default function AlertsPage() {
               </div>
               <div className="form-note mt8">
                 {tab === 'current'
-                  ? '当前告警：选择「全部活跃（默认）」时使用后端默认活跃过滤；也可指定触发中 / 已确认 / 待触发。'
-                  : '历史告警：默认查看已恢复（resolved）告警，可切换为已静默（silenced）。'}
+                  ? '当前告警：选择「全部活跃（默认）」时使用后端默认活跃过滤；也可指定触发中 / 已确认 / 待触发。时间筛选按告警生命周期与所选窗口是否重叠匹配。'
+                  : '历史告警：默认查看已恢复（resolved）告警，可按最近 90/180/365 天检索；时间筛选按告警存续区间与窗口重叠匹配，早于保留周期的已恢复告警会被自动清理（默认保留 400 天）。'}
               </div>
             </div>
           </div>
@@ -893,8 +917,29 @@ export default function AlertsPage() {
               <Field label="规则名称" required htmlFor="rule-name">
                 <input id="rule-name" className="input" value={ruleModal.form.name} onChange={(e) => setRuleModal({ ...ruleModal, form: { ...ruleModal.form, name: e.target.value } })} disabled={ruleBusy} />
               </Field>
-              <Field label="规则类型" required htmlFor="rule-type" hint="后端支持的规则类型，例如 metric_threshold / host_offline 等">
-                <input id="rule-type" className="input mono" value={ruleModal.form.type} onChange={(e) => setRuleModal({ ...ruleModal, form: { ...ruleModal.form, type: e.target.value } })} disabled={ruleBusy} />
+              <Field label="规则类型" required htmlFor="rule-type" hint="metric（指标阈值）、offline（主机离线）、probe（探针连续失败）、cert（证书到期）">
+                <select
+                  id="rule-type"
+                  className="input"
+                  value={ruleModal.form.type}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    const nextCondition = nextType === 'metric'
+                      ? '{\n  "metric": "cpu_percent",\n  "operator": ">=",\n  "threshold": 90\n}'
+                      : nextType === 'probe'
+                        ? '{\n  "consecutive_failures": 2\n}'
+                        : nextType === 'cert'
+                          ? '{\n  "days": 14\n}'
+                          : '{}';
+                    setRuleModal({ ...ruleModal, form: { ...ruleModal.form, type: nextType, conditionJson: nextCondition } });
+                  }}
+                  disabled={ruleBusy}
+                >
+                  <option value="metric">metric · 指标阈值</option>
+                  <option value="offline">offline · 主机离线</option>
+                  <option value="probe">probe · 探针连续失败</option>
+                  <option value="cert">cert · 证书到期</option>
+                </select>
               </Field>
               <Field label="严重级别" required htmlFor="rule-sev">
                 <select id="rule-sev" className="input" value={ruleModal.form.severity} onChange={(e) => setRuleModal({ ...ruleModal, form: { ...ruleModal.form, severity: e.target.value } })} disabled={ruleBusy}>
@@ -910,7 +955,7 @@ export default function AlertsPage() {
                 </Field>
               </div>
               <div className="full">
-                <Field label="条件 condition_json（JSON）" required htmlFor="rule-cond">
+                <Field label="条件 condition_json（JSON）" required htmlFor="rule-cond" hint="metric 规则的 metric 可填指标目录中可告警的 key 或指标名（如 cpu_percent、inode_percent、memory_available、filesystem_avail、sockstat_tcp_tw）；多序列指标按最坏值判断：> 取最大、< 取最小。累计计数器不可直接告警。">
                   <textarea id="rule-cond" className="input mono" rows={6} value={ruleModal.form.conditionJson} onChange={(e) => setRuleModal({ ...ruleModal, form: { ...ruleModal.form, conditionJson: e.target.value } })} disabled={ruleBusy} spellCheck={false} />
                 </Field>
               </div>

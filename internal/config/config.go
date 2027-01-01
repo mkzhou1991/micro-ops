@@ -21,6 +21,7 @@ type Config struct {
 	MetricsBackend       string
 	MetricsRetentionDays int
 	MetricsScrapeToken   string
+	AlertRetentionDays   int
 	BackupDir            string
 	SetupToken           string
 	MasterKey            string
@@ -128,6 +129,7 @@ func Load() Config {
 		MetricsBackend:       metricsBackend,
 		MetricsRetentionDays: envInt("MICROMGR_METRICS_RETENTION_DAYS", 400, 1, 3650),
 		MetricsScrapeToken:   os.Getenv("MICROMGR_METRICS_SCRAPE_TOKEN"),
+		AlertRetentionDays:   envInt("MICROMGR_ALERT_RETENTION_DAYS", 400, 0, 3650),
 		BackupDir:            env("MICROMGR_BACKUP_DIR", dataDir+"/backups"),
 		SetupToken:           os.Getenv("MICROMGR_SETUP_TOKEN"),
 		MasterKey:            os.Getenv("MICROMGR_MASTER_KEY"),

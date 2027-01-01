@@ -232,8 +232,12 @@ func normalizeConditionJSON(ruleType string, raw json.RawMessage) (json.RawMessa
 		if err := decodeStrictJSON(raw, &wire); err != nil {
 			return nil, fmt.Errorf("condition_json 格式错误: %v", err)
 		}
-		if wire.Metric == nil || !validMetrics[*wire.Metric] {
-			return nil, errors.New("condition_json.metric 必须为 cpu_percent、memory_percent、disk_percent 或 load1")
+		if wire.Metric == nil {
+			return nil, errors.New("condition_json.metric 不能为空，必须为指标目录中可告警的 key 或指标名")
+		}
+		metricKey, ok := alertMetricKey(*wire.Metric)
+		if !ok {
+			return nil, errors.New("condition_json.metric 必须为指标目录中可告警的 key 或指标名（累计计数器不可直接阈值告警）")
 		}
 		if wire.Operator == nil || !validOperators[*wire.Operator] {
 			return nil, errors.New("condition_json.operator 必须为 >、>=、< 或 <=")
@@ -241,7 +245,7 @@ func normalizeConditionJSON(ruleType string, raw json.RawMessage) (json.RawMessa
 		if wire.Threshold == nil || math.IsNaN(*wire.Threshold) || math.IsInf(*wire.Threshold, 0) {
 			return nil, errors.New("condition_json.threshold 必须为有效数字")
 		}
-		b, err := json.Marshal(MetricCondition{Metric: *wire.Metric, Operator: *wire.Operator, Threshold: *wire.Threshold})
+		b, err := json.Marshal(MetricCondition{Metric: metricKey, Operator: *wire.Operator, Threshold: *wire.Threshold})
 		if err != nil {
 			return nil, err
 		}

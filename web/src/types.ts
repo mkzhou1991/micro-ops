@@ -359,6 +359,7 @@ export interface AlertItem {
   rule?: AlertRule | null;
   timeline?: unknown[];
   events?: unknown[];
+  events_truncated?: boolean;
   metrics?: unknown;
   ai_available?: boolean;
   can_ai_analysis?: boolean;

@@ -78,7 +78,7 @@ var Catalog = []MetricDef{
 	gauge("disk_percent", "micromgr_filesystem_used_percent", "磁盘使用率", "%", "filesystem", "挂载点容量使用率", []string{"device", "mountpoint"}, true),
 	gauge("inode_percent", "micromgr_filesystem_inode_used_percent", "Inode 使用率", "%", "filesystem", "挂载点 inode 使用率", []string{"device", "mountpoint"}, true),
 	gauge("filesystem_size", "node_filesystem_size_bytes", "文件系统容量", "bytes", "filesystem", "挂载点总容量", []string{"device", "mountpoint", "fstype"}, false),
-	gauge("filesystem_avail", "node_filesystem_avail_bytes", "文件系统可用容量", "bytes", "filesystem", "非特权用户可用容量", []string{"device", "mountpoint", "fstype"}, false),
+	gauge("filesystem_avail", "node_filesystem_avail_bytes", "文件系统可用容量", "bytes", "filesystem", "非特权用户可用容量", []string{"device", "mountpoint", "fstype"}, true),
 	gauge("filesystem_free", "node_filesystem_free_bytes", "文件系统剩余容量", "bytes", "filesystem", "包含保留块的剩余容量", []string{"device", "mountpoint", "fstype"}, false),
 	gauge("filesystem_files", "node_filesystem_files", "文件系统 inode 总量", "count", "filesystem", "挂载点 inode 总数", []string{"device", "mountpoint", "fstype"}, false),
 	gauge("filesystem_files_free", "node_filesystem_files_free", "文件系统空闲 inode", "count", "filesystem", "挂载点空闲 inode 数", []string{"device", "mountpoint", "fstype"}, true),

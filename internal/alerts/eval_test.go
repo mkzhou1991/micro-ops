@@ -274,7 +274,7 @@ func TestRuleValidation(t *testing.T) {
 		{"bad operator", rulePatch{Name: ptr("x"), Type: ptr("metric"), Severity: ptr("critical"),
 			ConditionJSON: json.RawMessage(`{"metric":"cpu_percent","operator":"==","threshold":85}`)}},
 		{"bad metric", rulePatch{Name: ptr("x"), Type: ptr("metric"), Severity: ptr("critical"),
-			ConditionJSON: json.RawMessage(`{"metric":"load5","operator":">","threshold":5}`)}},
+			ConditionJSON: json.RawMessage(`{"metric":"load99","operator":">","threshold":5}`)}},
 		{"missing threshold", rulePatch{Name: ptr("x"), Type: ptr("metric"), Severity: ptr("critical"),
 			ConditionJSON: json.RawMessage(`{"metric":"cpu_percent","operator":">="}`)}},
 		{"metric missing condition", rulePatch{Name: ptr("x"), Type: ptr("metric"), Severity: ptr("critical")}},

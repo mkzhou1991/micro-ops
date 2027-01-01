@@ -109,7 +109,7 @@ func (e *Engine) evalOnce(ctx context.Context) error {
 func (e *Engine) loadHostSnapshots(ctx context.Context) ([]HostSnapshot, error) {
 	rows, err := e.s.Store.Pool.Query(ctx, `
 		SELECT h.id, h.name, h.group_id, h.env, h.status, h.last_seen_at, h.maintenance_until,
-			m.cpu_percent, m.memory_percent, m.disk_percent, m.load1
+			m.cpu_percent, m.memory_percent, m.disk_percent, m.load1, COALESCE(m.raw, '[]'::jsonb)
 		FROM config.hosts h
 		LEFT JOIN config.host_metrics_latest m ON m.host_id = h.id
 		WHERE h.status IN ('online', 'offline')
@@ -121,9 +121,13 @@ func (e *Engine) loadHostSnapshots(ctx context.Context) ([]HostSnapshot, error) 
 	var out []HostSnapshot
 	for rows.Next() {
 		var h HostSnapshot
+		var raw []byte
 		if err := rows.Scan(&h.ID, &h.Name, &h.GroupID, &h.Env, &h.Status, &h.LastSeenAt,
-			&h.MaintenanceUntil, &h.CPUPercent, &h.MemoryPercent, &h.DiskPercent, &h.Load1); err != nil {
+			&h.MaintenanceUntil, &h.CPUPercent, &h.MemoryPercent, &h.DiskPercent, &h.Load1, &raw); err != nil {
 			return nil, err
+		}
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &h.Raw)
 		}
 		out = append(out, h)
 	}
@@ -239,7 +243,8 @@ func loadActiveInstancesForRule(ctx context.Context, tx pgx.Tx, ruleID string) (
 
 func buildMetricFindings(rule Rule, hosts []HostSnapshot, hostsByID map[string]HostSnapshot) (map[string]finding, func(AlertInstance) bool, error) {
 	cond := parseRuleCondition(rule.Type, rule.ConditionJSON)
-	if !validMetrics[cond.Metric] || !validOperators[cond.Operator] {
+	def, okDef := alertMetricDef(cond.Metric)
+	if !okDef || !validOperators[cond.Operator] {
 		return nil, nil, errors.New("invalid metric condition")
 	}
 	target := parseRuleTarget(rule.TargetJSON)
@@ -249,7 +254,7 @@ func buildMetricFindings(rule Rule, hosts []HostSnapshot, hostsByID map[string]H
 		if !target.matches(h) {
 			continue
 		}
-		v, ok := h.metric(cond.Metric)
+		v, ok := h.metricFor(def.Key, cond.Operator)
 		if !ok {
 			continue
 		}
@@ -264,7 +269,7 @@ func buildMetricFindings(rule Rule, hosts []HostSnapshot, hostsByID map[string]H
 			summary: fmt.Sprintf("%s · %s", rule.Name, h.Name),
 			value:   &val, threshold: &threshold,
 			labelsJSON: makeLabels(map[string]any{
-				"metric": cond.Metric, "operator": cond.Operator, "threshold": cond.Threshold,
+				"metric": def.Key, "operator": cond.Operator, "threshold": cond.Threshold,
 			}),
 		}
 	}
@@ -279,7 +284,7 @@ func buildMetricFindings(rule Rule, hosts []HostSnapshot, hostsByID map[string]H
 		if !target.matches(h) {
 			return false
 		}
-		_, hasMetric := h.metric(cond.Metric)
+		hasMetric := h.hasMetric(def.Key)
 		return !hasMetric
 	}
 	return findings, skip, nil

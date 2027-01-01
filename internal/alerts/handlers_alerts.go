@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,71 @@ import (
 	"github.com/mkzhou1991/micro-ops/internal/api"
 	"github.com/mkzhou1991/micro-ops/internal/auth"
 )
+
+var alertRangePresets = map[string]time.Duration{
+	"24h":  24 * time.Hour,
+	"7d":   7 * 24 * time.Hour,
+	"30d":  30 * 24 * time.Hour,
+	"90d":  90 * 24 * time.Hour,
+	"180d": 180 * 24 * time.Hour,
+	"365d": 365 * 24 * time.Hour,
+}
+
+func parseAlertTime(raw string) (time.Time, error) {
+	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		if n > 1e12 {
+			return time.UnixMilli(n).UTC(), nil
+		}
+		return time.Unix(n, 0).UTC(), nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, errors.New("invalid time")
+	}
+	return t.UTC(), nil
+}
+
+// parseAlertWindow parses history filters. An empty range and no from/to means
+// "all history". Presets are relative to now. Custom from/to use overlap
+// semantics: an alert matches when its lifetime intersects [from, to].
+func parseAlertWindow(q url.Values, now time.Time) (rangeKey string, from, to *time.Time, msg string) {
+	rangeKey = strings.TrimSpace(q.Get("range"))
+	fromRaw := strings.TrimSpace(q.Get("from"))
+	toRaw := strings.TrimSpace(q.Get("to"))
+	if fromRaw != "" || toRaw != "" {
+		if fromRaw == "" {
+			return "", nil, nil, "自定义时间范围必须提供 from；to 缺省为当前时间"
+		}
+		f, err := parseAlertTime(fromRaw)
+		if err != nil {
+			return "", nil, nil, "from 需为 RFC3339 或 Unix 秒时间戳"
+		}
+		t := now.UTC().Truncate(time.Second)
+		if toRaw != "" {
+			t, err = parseAlertTime(toRaw)
+			if err != nil {
+				return "", nil, nil, "to 需为 RFC3339 或 Unix 秒时间戳"
+			}
+		}
+		if !f.Before(t) {
+			return "", nil, nil, "from 必须早于 to"
+		}
+		if t.Sub(f) > 10*365*24*time.Hour {
+			return "", nil, nil, "告警查询跨度不能超过 10 年"
+		}
+		return "custom", &f, &t, ""
+	}
+	if rangeKey == "" || rangeKey == "all" {
+		return "", nil, nil, ""
+	}
+	d, ok := alertRangePresets[rangeKey]
+	if !ok {
+		return "", nil, nil, "range 仅支持 24h、7d、30d、90d、180d、365d 或使用 from/to"
+	}
+	t := now.UTC().Truncate(time.Second)
+	f := t.Add(-d)
+	return rangeKey, &f, &t, ""
+}
 
 func queryIntDefault(raw string, def int) int {
 	if strings.TrimSpace(raw) == "" {
@@ -44,6 +110,11 @@ func (e *Engine) handleListAlerts(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(q.Get("status"))
 	severity := strings.TrimSpace(q.Get("severity"))
 	hostID := strings.TrimSpace(q.Get("host_id"))
+	rangeKey, from, to, windowMsg := parseAlertWindow(q, time.Now().UTC())
+	if windowMsg != "" {
+		api.WriteError(w, r, http.StatusUnprocessableEntity, "validation_failed", windowMsg)
+		return
+	}
 
 	var where []string
 	var args []any
@@ -72,6 +143,11 @@ func (e *Engine) handleListAlerts(w http.ResponseWriter, r *http.Request) {
 	if hostID != "" {
 		where = append(where, "a.host_id = "+add(hostID))
 	}
+	if from != nil && to != nil {
+		toArg := add(*to)
+		fromArg := add(*from)
+		where = append(where, "a.started_at <= "+toArg+" AND (a.resolved_at IS NULL OR a.resolved_at >= "+fromArg+")")
+	}
 	if clause, sargs, ok := scopeClause(p, "h", len(args)+1, "a.host_id"); ok {
 		args = append(args, sargs...)
 		where = append(where, strings.TrimPrefix(clause, " AND "))
@@ -80,19 +156,19 @@ func (e *Engine) handleListAlerts(w http.ResponseWriter, r *http.Request) {
 	if len(where) > 0 {
 		whereSQL = " WHERE " + strings.Join(where, " AND ")
 	}
-	from := ` FROM config.alert_instances a
+	fromSQL := ` FROM config.alert_instances a
 		JOIN config.alert_rules r ON r.id = a.rule_id
 		LEFT JOIN config.hosts h ON h.id = a.host_id`
 
 	var total int
-	if err := e.s.Store.Pool.QueryRow(r.Context(), `SELECT count(*)`+from+whereSQL, args...).Scan(&total); err != nil {
+	if err := e.s.Store.Pool.QueryRow(r.Context(), `SELECT count(*)`+fromSQL+whereSQL, args...).Scan(&total); err != nil {
 		e.internalError(w, r, "告警列表查询失败", err)
 		return
 	}
 	listArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
 	limitArg := len(listArgs) - 1
 	offsetArg := len(listArgs)
-	query := `SELECT ` + alertColumns + from + whereSQL +
+	query := `SELECT ` + alertColumns + fromSQL + whereSQL +
 		fmt.Sprintf(` ORDER BY a.last_seen_at DESC, a.started_at DESC, a.id DESC LIMIT $%d OFFSET $%d`, limitArg, offsetArg)
 	rows, err := e.s.Store.Pool.Query(r.Context(), query, listArgs...)
 	if err != nil {
@@ -115,6 +191,7 @@ func (e *Engine) handleListAlerts(w http.ResponseWriter, r *http.Request) {
 	}
 	api.WriteJSON(w, http.StatusOK, map[string]any{
 		"items": items, "total": total, "page": page, "page_size": pageSize,
+		"range": rangeKey, "from": from, "to": to,
 	})
 }
 
@@ -150,8 +227,10 @@ func (e *Engine) handleGetAlert(w http.ResponseWriter, r *http.Request) {
 		e.internalError(w, r, "告警详情查询失败", err)
 		return
 	}
+	const maxEvents = 1000
 	rows, err := e.s.Store.Pool.Query(r.Context(),
-		`SELECT id, ts, type, message, actor FROM config.alert_events WHERE alert_id = $1 ORDER BY ts ASC, id ASC`, id)
+		`SELECT id, ts, type, message, actor FROM config.alert_events WHERE alert_id = $1
+		 ORDER BY ts DESC, id DESC LIMIT $2`, id, maxEvents+1)
 	if err != nil {
 		e.internalError(w, r, "告警事件查询失败", err)
 		return
@@ -174,9 +253,19 @@ func (e *Engine) handleGetAlert(w http.ResponseWriter, r *http.Request) {
 		e.internalError(w, r, "告警事件查询失败", err)
 		return
 	}
+	eventsTruncated := len(events) > maxEvents
+	if eventsTruncated {
+		events = events[:maxEvents]
+	}
+	// Query is newest-first to bound large histories; reverse for the
+	// chronological event stream expected by alert detail pages.
+	for i, j := 0, len(events)-1; i < j; i, j = i+1, j-1 {
+		events[i], events[j] = events[j], events[i]
+	}
 	resp := item.json()
 	resp["rule"] = rule.json()
 	resp["events"] = events
+	resp["events_truncated"] = eventsTruncated
 	api.WriteJSON(w, http.StatusOK, resp)
 }
 

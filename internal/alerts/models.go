@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/mkzhou1991/micro-ops/internal/metrics"
 )
 
 const (
@@ -34,11 +36,30 @@ var validSeverities = map[string]bool{
 	severityCritical: true, severityWarning: true, severityInfo: true,
 }
 
-var validMetrics = map[string]bool{
-	"cpu_percent": true, "memory_percent": true, "disk_percent": true, "load1": true,
+var validOperators = map[string]bool{">": true, ">=": true, "<": true, "<=": true}
+
+// alertMetricKey resolves either a catalog key or a catalog metric name to the
+// canonical key accepted in alert rules. Only gauges marked alertable are
+// accepted; cumulative counters must not be thresholded directly.
+func alertMetricKey(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if d, ok := metrics.ByKey(name); ok && d.Alertable {
+		return d.Key, true
+	}
+	if d, ok := metrics.ByName(name); ok && d.Alertable {
+		return d.Key, true
+	}
+	return "", false
 }
 
-var validOperators = map[string]bool{">": true, ">=": true, "<": true, "<=": true}
+func alertMetricDef(name string) (metrics.MetricDef, bool) {
+	key, ok := alertMetricKey(name)
+	if !ok {
+		return metrics.MetricDef{}, false
+	}
+	d, ok := metrics.ByKey(key)
+	return d, ok
+}
 
 // Rule mirrors one row of config.alert_rules.
 type Rule struct {
@@ -140,9 +161,30 @@ type HostSnapshot struct {
 	MemoryPercent    *float64
 	DiskPercent      *float64
 	Load1            *float64
+	// Raw is the latest validated sample snapshot stored in
+	// config.host_metrics_latest.raw. It lets metric rules evaluate every
+	// alertable gauge in the catalog, not only the legacy summary fields.
+	Raw []HostRawSample
 }
 
+// HostRawSample mirrors one entry of host_metrics_latest.raw.
+type HostRawSample struct {
+	Name   string            `json:"name"`
+	Labels map[string]string `json:"labels,omitempty"`
+	Value  float64           `json:"value"`
+}
+
+// metric preserves the historical lookup used by existing tests and summary
+// columns. Metrics without an explicit summary column fall back to the raw
+// snapshot using max aggregation.
 func (h HostSnapshot) metric(name string) (float64, bool) {
+	return h.metricFor(name, ">")
+}
+
+// metricFor resolves a gauge value for a rule. For metrics with multiple
+// series (filesystems, interfaces, devices) it evaluates the worst case for the
+// rule direction: max for > / >= and min for < / <=.
+func (h HostSnapshot) metricFor(name, operator string) (float64, bool) {
 	var v *float64
 	switch name {
 	case "cpu_percent":
@@ -153,13 +195,46 @@ func (h HostSnapshot) metric(name string) (float64, bool) {
 		v = h.DiskPercent
 	case "load1":
 		v = h.Load1
-	default:
+	}
+	if v != nil {
+		if math.IsNaN(*v) || math.IsInf(*v, 0) {
+			return 0, false
+		}
+		return *v, true
+	}
+	def, ok := alertMetricDef(name)
+	if !ok {
 		return 0, false
 	}
-	if v == nil || math.IsNaN(*v) {
-		return 0, false
+	return h.rawMetric(def.Name, operator)
+}
+
+func (h HostSnapshot) rawMetric(metricName, operator string) (float64, bool) {
+	wantMin := operator == "<" || operator == "<="
+	found := false
+	value := 0.0
+	for _, s := range h.Raw {
+		if s.Name != metricName || math.IsNaN(s.Value) || math.IsInf(s.Value, 0) {
+			continue
+		}
+		if !found {
+			value, found = s.Value, true
+			continue
+		}
+		if wantMin {
+			if s.Value < value {
+				value = s.Value
+			}
+		} else if s.Value > value {
+			value = s.Value
+		}
 	}
-	return *v, true
+	return value, found
+}
+
+func (h HostSnapshot) hasMetric(name string) bool {
+	_, ok := h.metricFor(name, ">")
+	return ok
 }
 
 // RuleTarget is the normalized target_json payload.

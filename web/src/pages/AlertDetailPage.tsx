@@ -268,6 +268,7 @@ export default function AlertDetailPage() {
 
           <div className="panel-card">
             <h3>处置时间线</h3>
+            {alert.events_truncated ? <div className="form-note" style={{ color: '#b45309', marginBottom: 8 }}>该告警事件超过 1000 条，仅展示最近 1000 条事件；完整历史可在统一时间线或数据库中按保留策略追溯。</div> : null}
             {timeline.length === 0 ? (
               <div className="empty-inline">后端尚未返回时间线事件（timeline / events）。告警触发、确认、静默与恢复事件会显示在这里。</div>
             ) : (
