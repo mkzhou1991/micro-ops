@@ -54,7 +54,7 @@ func parseAlertWindow(q url.Values, now time.Time) (rangeKey string, from, to *t
 		if err != nil {
 			return "", nil, nil, "from 需为 RFC3339 或 Unix 秒时间戳"
 		}
-		t := now.UTC().Truncate(time.Second)
+		t := now.UTC()
 		if toRaw != "" {
 			t, err = parseAlertTime(toRaw)
 			if err != nil {
@@ -76,7 +76,7 @@ func parseAlertWindow(q url.Values, now time.Time) (rangeKey string, from, to *t
 	if !ok {
 		return "", nil, nil, "range 仅支持 24h、7d、30d、90d、180d、365d 或使用 from/to"
 	}
-	t := now.UTC().Truncate(time.Second)
+	t := now.UTC()
 	f := t.Add(-d)
 	return rangeKey, &f, &t, ""
 }

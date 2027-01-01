@@ -58,7 +58,9 @@ func parseTimelineWindow(q url.Values, now time.Time) (timelineWindow, error) {
 		if err != nil {
 			return timelineWindow{}, err
 		}
-		to := now.UTC().Truncate(time.Second)
+		// Keep sub-second precision so events written in the current second are
+		// never excluded by a truncated upper bound.
+		to := now.UTC()
 		if toRaw != "" {
 			to, err = parseTimelineTime(toRaw)
 			if err != nil {
@@ -80,7 +82,7 @@ func parseTimelineWindow(q url.Values, now time.Time) (timelineWindow, error) {
 	if !ok {
 		return timelineWindow{}, validationError("range 仅支持 24h、7d、30d、90d、180d、365d 或使用 from/to")
 	}
-	to := now.UTC().Truncate(time.Second)
+	to := now.UTC()
 	return timelineWindow{RangeKey: rangeKey, From: to.Add(-dur), To: to}, nil
 }
 
