@@ -215,6 +215,17 @@ export default function AlertDetailPage() {
   const rule = alert.rule && typeof alert.rule === 'object' ? alert.rule : null;
   const host: Host | undefined = hostQuery.data;
   const hostMeta = host ? hostStatusMeta(host.status, host.maintenance_until) : null;
+  const timelineFrom = new Date(new Date(alert.started_at).getTime() - 3600_000).toISOString();
+  const timelineTo = alert.resolved_at
+    ? new Date(new Date(alert.resolved_at).getTime() + 3600_000).toISOString()
+    : new Date(Date.now() + 60_000).toISOString();
+  const timelineHref = `/timeline${buildQuery({
+    from: timelineFrom,
+    to: timelineTo,
+    range: 'custom',
+    host_id: hostId || undefined,
+    type: 'alert',
+  })}`;
 
   return (
     <div>
@@ -236,6 +247,7 @@ export default function AlertDetailPage() {
             {canAck ? <Btn variant="primary" icon={<CheckCircle2 size={14} />} onClick={() => { setAckError(null); setAckOpen(true); }}>确认告警</Btn> : null}
             {canManage && active ? <Btn icon={<BellOff size={14} />} onClick={() => { setSilenceMinutes('60'); setSilenceError(null); setSilenceOpen(true); }}>静默</Btn> : null}
             {hostId ? <Btn icon={<Server size={14} />} onClick={() => navigate(`/hosts/${encodeURIComponent(hostId)}`)}>主机详情</Btn> : null}
+            <Link className="btn" to={timelineHref}><Clock3 size={14} /> 时间线排查</Link>
             <Btn icon={<ShieldAlert size={14} />} onClick={() => navigate(`/runbooks${buildQuery({ host: hostId || undefined })}`)}>受控动作入口</Btn>
             {can('ai.use') && aiAvailable ? (
               <Btn icon={<Sparkles size={14} />} loading={aiBusy} onClick={() => { void runAiAnalysis(); }}>AI 研判</Btn>

@@ -1,12 +1,9 @@
 package iam
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/mkzhou1991/micro-ops/internal/api"
 )
 
 const timelineTypeSQL = `(CASE
@@ -51,7 +48,7 @@ type timelineSource struct {
 
 func validTimelineType(t string) bool {
 	switch t {
-	case "host", "action", "backup", "config", "audit":
+	case "host", "action", "backup", "config", "audit", "alert", "threat", "job":
 		return true
 	default:
 		return false
@@ -173,84 +170,5 @@ func buildTimelineItem(src timelineSource) timelineItem {
 }
 
 func (svc *service) handleTimeline(w http.ResponseWriter, r *http.Request) {
-	p, ok := principalFrom(r)
-	if !ok {
-		api.WriteError(w, r, http.StatusUnauthorized, "auth.required", "请先登录")
-		return
-	}
-	q := r.URL.Query()
-	rangeKey := strings.TrimSpace(q.Get("range"))
-	var window time.Duration
-	switch rangeKey {
-	case "", "24h":
-		window = 24 * time.Hour
-	case "7d":
-		window = 7 * 24 * time.Hour
-	default:
-		svc.fail(w, r, validationError("range 仅支持 24h 或 7d"), "时间线查询失败")
-		return
-	}
-	limit, err := parseBoundedInt(q.Get("limit"), 100, 1, 500, "limit")
-	if err != nil {
-		svc.fail(w, r, err, "时间线查询失败")
-		return
-	}
-	hostID := strings.TrimSpace(q.Get("host_id"))
-	if len(hostID) > 128 {
-		svc.fail(w, r, validationError("host_id 长度不能超过 128 个字符"), "时间线查询失败")
-		return
-	}
-	typeFilter := strings.TrimSpace(q.Get("type"))
-	if typeFilter != "" && !validTimelineType(typeFilter) {
-		svc.fail(w, r, validationError("type 仅支持 host、action、backup、config 或 audit"), "时间线查询失败")
-		return
-	}
-
-	args := []any{time.Now().UTC().Add(-window)}
-	conds := []string{"e.ts >= $1"}
-	add := func(v any) string {
-		args = append(args, v)
-		return fmt.Sprintf("$%d", len(args))
-	}
-	if hostID != "" {
-		conds = append(conds, "e.host_id = "+add(hostID))
-	}
-	if typeFilter != "" {
-		conds = append(conds, timelineTypeSQL+" = "+add(typeFilter))
-	}
-	if p != nil && !p.HasGlobalScope() {
-		ph := add(sortedScopeGroups(p))
-		conds = append(conds, fmt.Sprintf(
-			"(e.host_id = '' OR EXISTS (SELECT 1 FROM config.hosts scope_h WHERE scope_h.id = e.host_id AND scope_h.group_id = ANY(%s::text[])))", ph))
-	}
-	limitPlaceholder := add(limit)
-	query := `SELECT e.seq, e.ts, e.action, e.target_type, e.target_id, e.host_id,
-		e.actor_id, e.actor_name, e.result, e.result_code, e.job_id, COALESCE(h.name, '')
-		FROM audit.audit_events e
-		LEFT JOIN config.hosts h ON h.id = e.host_id
-		WHERE ` + strings.Join(conds, " AND ") + `
-		ORDER BY e.ts DESC, e.seq DESC
-		LIMIT ` + limitPlaceholder
-	rows, err := svc.s.Store.Pool.Query(r.Context(), query, args...)
-	if err != nil {
-		svc.fail(w, r, err, "时间线查询失败")
-		return
-	}
-	defer rows.Close()
-	items := make([]timelineItem, 0)
-	for rows.Next() {
-		var src timelineSource
-		if err := rows.Scan(&src.Seq, &src.TS, &src.Action, &src.TargetType, &src.TargetID,
-			&src.HostID, &src.ActorID, &src.ActorName, &src.Result, &src.ResultCode,
-			&src.JobID, &src.HostName); err != nil {
-			svc.fail(w, r, err, "时间线查询失败")
-			return
-		}
-		items = append(items, buildTimelineItem(src))
-	}
-	if err := rows.Err(); err != nil {
-		svc.fail(w, r, err, "时间线查询失败")
-		return
-	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	svc.serveUnifiedTimeline(w, r)
 }

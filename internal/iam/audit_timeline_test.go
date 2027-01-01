@@ -256,12 +256,12 @@ func TestTimelineEventMapping(t *testing.T) {
 }
 
 func TestValidTimelineType(t *testing.T) {
-	for _, typ := range []string{"host", "action", "backup", "config", "audit"} {
+	for _, typ := range []string{"host", "action", "backup", "config", "audit", "alert", "threat", "job"} {
 		if !validTimelineType(typ) {
 			t.Errorf("validTimelineType(%q) = false, want true", typ)
 		}
 	}
-	for _, typ := range []string{"", "alert", "security", "HOST", "other"} {
+	for _, typ := range []string{"", "security", "HOST", "other", "probe"} {
 		if validTimelineType(typ) {
 			t.Errorf("validTimelineType(%q) = true, want false", typ)
 		}
