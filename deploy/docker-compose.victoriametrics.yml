@@ -1,0 +1,92 @@
+name: micro-ops-vm
+
+# Legacy/alternative stack kept for installations that want VictoriaMetrics
+# as the metrics store. The default v1.0 stack is deploy/docker-compose.yml
+# (Prometheus). Usage:
+#   docker compose --env-file .env -f deploy/docker-compose.victoriametrics.yml up -d
+
+services:
+  postgres:
+    image: ${MICROMGR_PG_IMAGE:-docker.m.daocloud.io/library/postgres:16-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: micromgr
+      POSTGRES_USER: micromgr
+      POSTGRES_PASSWORD: "${MICROMGR_PG_PASSWORD:?set MICROMGR_PG_PASSWORD in .env or environment}"
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=200"]
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U micromgr -d micromgr"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  victoriametrics:
+    image: ${MICROMGR_VM_IMAGE:-docker.m.daocloud.io/victoriametrics/victoria-metrics:v1.111.0}
+    restart: unless-stopped
+    command:
+      - "-storageDataPath=/storage"
+      - "-retentionPeriod=${MICROMGR_METRICS_RETENTION_DAYS:-400}d"
+      - "-memory.allowedPercent=45"
+      - "-httpListenAddr=:8428"
+      - "-maxConcurrentInserts=4"
+      - "-search.maxConcurrentRequests=8"
+      - "-search.maxQueryDuration=30s"
+    volumes:
+      - vm-data:/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8428/health | grep -q OK"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  micromgr:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+      args:
+        REGISTRY: ${MICROMGR_REGISTRY:-docker.m.daocloud.io/library/}
+        VERSION: ${MICROMGR_VERSION:-1.0.0}
+    restart: unless-stopped
+    environment:
+      MICROMGR_ADDR: "0.0.0.0:8080"
+      MICROMGR_AGENT_ADDR: "0.0.0.0:8443"
+      MICROMGR_PUBLIC_URL: "${MICROMGR_PUBLIC_URL:-http://127.0.0.1:8080}"
+      MICROMGR_AGENT_PUBLIC_ADDR: "${MICROMGR_AGENT_PUBLIC_ADDR:-127.0.0.1:8443}"
+      MICROMGR_DATABASE_URL: "postgres://micromgr@postgres:5432/micromgr?sslmode=disable"
+      PGPASSWORD: "${MICROMGR_PG_PASSWORD:?set MICROMGR_PG_PASSWORD in .env or environment}"
+      MICROMGR_METRICS_BACKEND: "victoriametrics"
+      MICROMGR_TSDB_URL: "http://victoriametrics:8428"
+      MICROMGR_METRICS_RETENTION_DAYS: "${MICROMGR_METRICS_RETENTION_DAYS:-400}"
+      MICROMGR_ALERT_RETENTION_DAYS: "${MICROMGR_ALERT_RETENTION_DAYS:-400}"
+      MICROMGR_METRICS_SCRAPE_TOKEN: "${MICROMGR_METRICS_SCRAPE_TOKEN:-}"
+      MICROMGR_DATA_DIR: "/var/lib/micromgr"
+      MICROMGR_BACKUP_DIR: "/var/backups/micromgr"
+      MICROMGR_SETUP_TOKEN: "${MICROMGR_SETUP_TOKEN:-}"
+      MICROMGR_MASTER_KEY: "${MICROMGR_MASTER_KEY:-}"
+      MICROMGR_SCRAPE_INTERVAL: "${MICROMGR_SCRAPE_INTERVAL:-15s}"
+      MICROMGR_TLS_SAN: "${MICROMGR_TLS_SAN:-localhost,127.0.0.1,micromgr}"
+      MICROMGR_LOG_LEVEL: "${MICROMGR_LOG_LEVEL:-info}"
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "8443:8443"
+    volumes:
+      - micromgr-data:/var/lib/micromgr
+      - micromgr-backups:/var/backups/micromgr
+    depends_on:
+      postgres:
+        condition: service_healthy
+      victoriametrics:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pg-data:
+  vm-data:
+  micromgr-data:
+  micromgr-backups:

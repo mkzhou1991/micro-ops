@@ -205,8 +205,10 @@ func (h *handler) handleSelfMonitoring(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	retentionDays := 0
+	alertRetentionDays := 0
 	if h.s != nil {
 		retentionDays = h.s.Cfg.MetricsRetentionDays
+		alertRetentionDays = h.s.Cfg.AlertRetentionDays
 	}
 
 	api.WriteJSON(w, http.StatusOK, map[string]any{
@@ -221,6 +223,7 @@ func (h *handler) handleSelfMonitoring(w http.ResponseWriter, r *http.Request) {
 		"database":                db,
 		"metrics_store":           ms,
 		"metrics_retention_days":  retentionDays,
+		"alert_retention_days":    alertRetentionDays,
 		"ingest":                  ingest,
 		"backup": map[string]any{
 			"last_status":     lastStatus,

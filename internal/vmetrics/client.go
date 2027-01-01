@@ -160,6 +160,16 @@ func (c *Client) Health(ctx context.Context) error {
 	return nil
 }
 
+// ResolveBackend returns the concrete backend, performing the auto-detection
+// health probe when necessary.
+func (c *Client) ResolveBackend(ctx context.Context) (string, error) {
+	kind, err := c.resolveKind(ctx)
+	if err != nil {
+		return "", err
+	}
+	return string(kind), nil
+}
+
 // Import writes samples as VictoriaMetrics import JSONL. host_id and
 // host_name are injected by the control plane and override any agent labels.
 func (c *Client) Import(ctx context.Context, hostID, hostName string, samples []metrics.Sample, ts time.Time) error {

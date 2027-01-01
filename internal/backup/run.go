@@ -24,6 +24,8 @@ type BackupOptions struct {
 	BackupDir         string
 	DatabaseURL       string
 	VMURL             string
+	MetricsBackend    string
+	PrometheusDataDir string
 	MasterKey         []byte
 	MasterKeyInjected bool
 	AppVersion        string
@@ -222,18 +224,33 @@ func executeBackup(ctx context.Context, opts BackupOptions) (*backupArtifact, *C
 		return nil, codedError(500, "backup_failed", "PostgreSQL 备份失败", "pg_dump 未生成有效转储文件", err)
 	}
 
-	// VictoriaMetrics native export streamed to disk. Failure is fatal.
+	// Metrics snapshot streamed to disk. VictoriaMetrics uses its native export
+	// API; Prometheus uses an admin API snapshot archived as tar.gz. Either way
+	// the archive member is vm/export.native and failure is fatal.
 	vmRel := "vm/export.native"
 	vmPath := filepath.Join(tempDir, filepath.FromSlash(vmRel))
-	vmBytes, err := exportVMNative(ctx, opts.VMURL, vmPath)
-	if err != nil {
-		var vmErr *VMUnavailableError
-		if errors.As(err, &vmErr) {
-			return nil, codedError(503, "vm_unavailable", "VictoriaMetrics 导出失败，备份已中止",
-				SanitizeMessage(vmErr.Error(), secrets...), err)
+	backend := normalizeMetricsBackend(opts.MetricsBackend)
+	var vmBytes int64
+	var promInfo *PrometheusInfo
+	if backend == "prometheus" {
+		snapName, size, snapErr := exportPrometheusSnapshot(ctx, opts.VMURL, opts.PrometheusDataDir, vmPath)
+		if snapErr != nil {
+			return nil, codedError(503, "vm_unavailable", "Prometheus 指标快照备份失败，备份已中止",
+				SanitizeMessage(snapErr.Error(), secrets...), snapErr)
 		}
-		return nil, codedError(500, "backup_failed", "VictoriaMetrics 导出写入失败",
-			SanitizeMessage(err.Error(), secrets...), err)
+		vmBytes = size
+		promInfo = &PrometheusInfo{SnapshotName: snapName, ArchiveFormat: promSnapshotVersion, ExportBytes: size}
+	} else {
+		vmBytes, err = exportVMNative(ctx, opts.VMURL, vmPath)
+		if err != nil {
+			var vmErr *VMUnavailableError
+			if errors.As(err, &vmErr) {
+				return nil, codedError(503, "vm_unavailable", "VictoriaMetrics 导出失败，备份已中止",
+					SanitizeMessage(vmErr.Error(), secrets...), err)
+			}
+			return nil, codedError(500, "backup_failed", "VictoriaMetrics 导出写入失败",
+				SanitizeMessage(err.Error(), secrets...), err)
+		}
 	}
 
 	dbInfo := DBInfo{DumpBytes: dumpInfo.Size()}
@@ -264,9 +281,11 @@ func executeBackup(ctx context.Context, opts BackupOptions) (*backupArtifact, *C
 			MasterKey: true,
 			Anchors:   anchorsIncluded,
 		},
-		DB:        dbInfo,
-		VM:        VMInfo{ExportBytes: vmBytes},
-		MasterKey: KeyInfo{Injected: injected},
+		DB:             dbInfo,
+		VM:             VMInfo{ExportBytes: vmBytes},
+		MetricsBackend: backend,
+		Prometheus:     promInfo,
+		MasterKey:      KeyInfo{Injected: injected},
 	}
 	for _, rel := range relPaths {
 		entry, entryErr := fileEntry(tempDir, rel)

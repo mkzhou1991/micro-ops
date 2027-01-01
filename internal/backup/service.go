@@ -125,17 +125,27 @@ func (e *Engine) backupDir() string {
 	return filepath.Join(e.s.Cfg.DataDir, "backups")
 }
 
-func (e *Engine) backupOptions(passphrase []byte, createdBy string, started time.Time, id string) BackupOptions {
+func (e *Engine) backupOptions(ctx context.Context, passphrase []byte, createdBy string, started time.Time, id string) BackupOptions {
 	cfg := e.s.Cfg
 	vmURL := cfg.VMURL
 	if vmURL == "" && e.s.VM != nil {
 		vmURL = e.s.VM.BaseURL
+	}
+	backend := normalizeMetricsBackend(cfg.MetricsBackend)
+	if e.s.VM != nil {
+		if resolved, resolveErr := e.s.VM.ResolveBackend(ctx); resolveErr == nil {
+			backend = normalizeMetricsBackend(resolved)
+		} else if configured := e.s.VM.ConfiguredBackend(); configured != "" && configured != "auto" {
+			backend = normalizeMetricsBackend(configured)
+		}
 	}
 	return BackupOptions{
 		DataDir:           cfg.DataDir,
 		BackupDir:         e.backupDir(),
 		DatabaseURL:       cfg.DatabaseURL,
 		VMURL:             vmURL,
+		MetricsBackend:    backend,
+		PrometheusDataDir: cfg.PrometheusDataDir,
 		MasterKey:         e.s.Key,
 		MasterKeyInjected: strings.TrimSpace(cfg.MasterKey) != "" && len(e.s.Key) == 32,
 		AppVersion:        api.Version,
@@ -281,7 +291,7 @@ func (e *Engine) handleRunBackup(w http.ResponseWriter, r *http.Request) {
 	started := time.Now().UTC()
 	id := ids.New("bk")
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), BackupOverallTimeout)
-	artifact, cerr := executeBackup(ctx, e.backupOptions(passphrase, principalName(p), started, id))
+	artifact, cerr := executeBackup(ctx, e.backupOptions(ctx, passphrase, principalName(p), started, id))
 	cancel()
 
 	recCtx, recCancel := context.WithTimeout(context.WithoutCancel(r.Context()), RecordTimeout)

@@ -1,5 +1,10 @@
 name: micro-ops
 
+# Default v1.0 stack: PostgreSQL 16 + Prometheus 3 + MicroOps control plane.
+# Agent enrollment is optional via the "agent" profile. All services share an
+# isolated Compose network; only the control-plane HTTP/agent ports and
+# Prometheus' loopback debug port are published on the host.
+
 services:
   postgres:
     image: ${MICROMGR_PG_IMAGE:-docker.m.daocloud.io/library/postgres:16-alpine}
@@ -8,7 +13,7 @@ services:
       POSTGRES_DB: micromgr
       POSTGRES_USER: micromgr
       POSTGRES_PASSWORD: "${MICROMGR_PG_PASSWORD:?set MICROMGR_PG_PASSWORD in .env or environment}"
-    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=120"]
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=200"]
     volumes:
       - pg-data:/var/lib/postgresql/data
     healthcheck:
@@ -17,22 +22,45 @@ services:
       timeout: 3s
       retries: 30
 
-  victoriametrics:
-    image: ${MICROMGR_VM_IMAGE:-docker.m.daocloud.io/victoriametrics/victoria-metrics:v1.111.0}
+  # Renders the Prometheus config with the scrape bearer token from the
+  # environment so the token is never committed to the repository.
+  prometheus-config:
+    image: ${MICROMGR_BUSYBOX_IMAGE:-docker.m.daocloud.io/library/busybox:1.36}
+    restart: "no"
+    environment:
+      MICROMGR_METRICS_SCRAPE_TOKEN: "${MICROMGR_METRICS_SCRAPE_TOKEN:?set MICROMGR_METRICS_SCRAPE_TOKEN to a long random URL-safe value}"
+    command:
+      - sh
+      - -c
+      - 'sed "s|__METRICS_SCRAPE_TOKEN__|$$MICROMGR_METRICS_SCRAPE_TOKEN|g" /template/prometheus.yml > /out/prometheus.yml'
+    volumes:
+      - ./prometheus/prometheus.yml:/template/prometheus.yml:ro
+      - prometheus-config:/out
+
+  prometheus:
+    image: ${MICROMGR_PROMETHEUS_IMAGE:-docker.m.daocloud.io/prom/prometheus:v3.5.0}
     restart: unless-stopped
     command:
-      - "-storageDataPath=/storage"
-      - "-retentionPeriod=30d"
-      - "-memory.allowedPercent=45"
-      - "-httpListenAddr=:8428"
-      - "-maxConcurrentInserts=4"
-      - "-search.maxConcurrentRequests=8"
-      - "-search.maxQueryDuration=30s"
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=${MICROMGR_METRICS_RETENTION_DAYS:-400}d"
+      - "--web.enable-remote-write-receiver"
+      - "--web.enable-admin-api"
+      - "--web.listen-address=:9090"
+      - "--query.timeout=30s"
+      - "--query.max-concurrency=24"
     volumes:
-      - vm-data:/storage
+      - prometheus-data:/prometheus
+      - prometheus-config:/etc/prometheus:ro
+    depends_on:
+      prometheus-config:
+        condition: service_completed_successfully
+    ports:
+      # Internal/debug only; the MicroOps console is the user-facing UI.
+      - "127.0.0.1:${MICROMGR_PROMETHEUS_PORT:-9090}:9090"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8428/health | grep -q OK"]
-      interval: 5s
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy | grep -qi healthy"]
+      interval: 10s
       timeout: 3s
       retries: 30
 
@@ -42,6 +70,7 @@ services:
       dockerfile: deploy/Dockerfile.server
       args:
         REGISTRY: ${MICROMGR_REGISTRY:-docker.m.daocloud.io/library/}
+        VERSION: ${MICROMGR_VERSION:-1.0.0}
     restart: unless-stopped
     environment:
       MICROMGR_ADDR: "0.0.0.0:8080"
@@ -50,7 +79,14 @@ services:
       MICROMGR_AGENT_PUBLIC_ADDR: "${MICROMGR_AGENT_PUBLIC_ADDR:-127.0.0.1:8443}"
       MICROMGR_DATABASE_URL: "postgres://micromgr@postgres:5432/micromgr?sslmode=disable"
       PGPASSWORD: "${MICROMGR_PG_PASSWORD:?set MICROMGR_PG_PASSWORD in .env or environment}"
-      MICROMGR_VM_URL: "http://victoriametrics:8428"
+      MICROMGR_METRICS_BACKEND: "prometheus"
+      MICROMGR_TSDB_URL: "http://prometheus:9090"
+      MICROMGR_METRICS_RETENTION_DAYS: "${MICROMGR_METRICS_RETENTION_DAYS:-400}"
+      MICROMGR_ALERT_RETENTION_DAYS: "${MICROMGR_ALERT_RETENTION_DAYS:-400}"
+      MICROMGR_METRICS_SCRAPE_TOKEN: "${MICROMGR_METRICS_SCRAPE_TOKEN:?set MICROMGR_METRICS_SCRAPE_TOKEN to a long random URL-safe value}"
+      # Read-only access to Prometheus' data volume lets backups create a
+      # consistent TSDB snapshot through the admin API and archive it.
+      MICROMGR_PROMETHEUS_DATA_DIR: "/prometheus"
       MICROMGR_DATA_DIR: "/var/lib/micromgr"
       MICROMGR_BACKUP_DIR: "/var/backups/micromgr"
       MICROMGR_SETUP_TOKEN: "${MICROMGR_SETUP_TOKEN:-}"
@@ -64,10 +100,11 @@ services:
     volumes:
       - micromgr-data:/var/lib/micromgr
       - micromgr-backups:/var/backups/micromgr
+      - prometheus-data:/prometheus:ro
     depends_on:
       postgres:
         condition: service_healthy
-      victoriametrics:
+      prometheus:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
@@ -82,6 +119,7 @@ services:
       dockerfile: deploy/Dockerfile.agent
       args:
         REGISTRY: ${MICROMGR_REGISTRY:-docker.m.daocloud.io/library/}
+        VERSION: ${MICROMGR_VERSION:-1.0.0}
     restart: unless-stopped
     command:
       - "--server=micromgr:8443"
@@ -98,7 +136,8 @@ services:
 
 volumes:
   pg-data:
-  vm-data:
+  prometheus-data:
+  prometheus-config:
   micromgr-data:
   micromgr-backups:
   agent-data:

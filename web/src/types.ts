@@ -816,6 +816,7 @@ export interface SelfMonitoring {
   metrics_store?: { ok: boolean; backend?: string };
   /** Retention configured for the metrics store, in days. */
   metrics_retention_days?: number;
+  alert_retention_days?: number;
   ingest?: {
     scrapes_total?: number;
     scrapes_failed?: number;

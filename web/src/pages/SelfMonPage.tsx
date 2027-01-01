@@ -111,7 +111,8 @@ export default function SelfMonPage() {
       ok: vm?.ok,
       note: (
         <span>
-          {data.metrics_retention_days ? `保留 ${data.metrics_retention_days} 天` : '长期指标存储'}
+          {data.metrics_retention_days ? `指标保留 ${data.metrics_retention_days} 天` : '长期指标存储'}
+          {data.alert_retention_days ? ` · 告警保留 ${data.alert_retention_days} 天` : ''}
           {data.ingest?.scrapes_total !== undefined ? ` · 抓取 ${data.ingest.scrapes_total} 次（失败 ${data.ingest.scrapes_failed ?? 0}）` : ''}
         </span>
       ),
@@ -169,7 +170,7 @@ export default function SelfMonPage() {
         <KpiCard label="任务队列" value={`${data.jobs_queued ?? 0} 排队 · ${data.jobs_active ?? 0} 执行中`} tone={(data.jobs_queued ?? 0) + (data.jobs_active ?? 0) > 0 ? 'amber' : 'green'} icon={<Cpu size={18} />} note={<span>查看 <Link to="/jobs">任务中心</Link></span>} onClick={undefined} />
         <KpiCard label="活跃告警" value={String(data.alerts_active ?? 0)} tone={(data.alerts_active ?? 0) > 0 ? 'amber' : 'green'} icon={<AlertTriangle size={18} />} note={<span>查看 <Link to="/alerts">告警中心</Link></span>} />
         <KpiCard label="数据库" value={dbPill.label} tone={dbPill.tone === 'ok' ? 'green' : dbPill.tone === 'crit' ? 'red' : 'slate'} icon={<Database size={18} />} note={db?.latency_ms !== undefined ? `探活延迟 ${fmtMs(db.latency_ms)}` : '未返回延迟'} />
-        <KpiCard label={`${metricsBackendLabel} 指标存储`} value={vmPill.label} tone={vmPill.tone === 'ok' ? 'green' : vmPill.tone === 'crit' ? 'red' : 'slate'} icon={<Activity size={18} />} note={data.metrics_retention_days ? `保留周期 ${data.metrics_retention_days} 天` : '后端未返回保留周期'} />
+        <KpiCard label={`${metricsBackendLabel} 指标存储`} value={vmPill.label} tone={vmPill.tone === 'ok' ? 'green' : vmPill.tone === 'crit' ? 'red' : 'slate'} icon={<Activity size={18} />} note={data.metrics_retention_days ? `指标保留 ${data.metrics_retention_days} 天${data.alert_retention_days ? ` · 告警保留 ${data.alert_retention_days} 天` : ''}` : '后端未返回保留周期'} />
         <KpiCard label="服务健康" value={servicesUnhealthy === 0 && services.length > 0 ? '全部正常' : services.length === 0 ? '未上报' : `${servicesUnhealthy} 项异常`} tone={servicesUnhealthy > 0 ? 'red' : services.length > 0 ? 'green' : 'slate'} icon={<ShieldCheck size={18} />} note={services.length > 0 ? `共 ${services.length} 项组件` : '后端未返回 services 列表'} />
       </div>
 

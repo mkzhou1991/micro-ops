@@ -251,6 +251,9 @@ func performDrill(ctx context.Context, s *api.Server, rec *backupRecord, passphr
 		if err != nil {
 			return StepFailed, err.Error()
 		}
+		if normalizeMetricsBackend(manifest.MetricsBackend) == "prometheus" {
+			return StepPassed, fmt.Sprintf("vm/export.native 为 Prometheus TSDB 快照归档，大小 %d 字节且校验和与 manifest 一致；Web 演练不修改生产数据，恢复时由 micromgrctl --prometheus-dir 解包到新的 Prometheus 数据目录", size)
+		}
 		return StepPassed, fmt.Sprintf("vm/export.native 大小 %d 字节且校验和与 manifest 一致；Web 演练不在生产 VM 上导入，实际 VM 导入由 micromgrctl 在新 VictoriaMetrics 上执行", size)
 	})
 	return

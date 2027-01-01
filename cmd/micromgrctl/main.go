@@ -23,13 +23,15 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  micromgrctl restore --backup <file.mobk> --passphrase <pass|env:VAR> \\")
-	fmt.Fprintln(w, "      --database-url <NEW_EMPTY_DB_URL> --data-dir <NEW_DIR> [--vm-url <NEW_VM_URL>] --yes")
+	fmt.Fprintln(w, "      --database-url <NEW_EMPTY_DB_URL> --data-dir <NEW_DIR> \\")
+	fmt.Fprintln(w, "      [--vm-url <NEW_VM_URL>] [--prometheus-dir <NEW_EMPTY_PROM_DIR>] --yes")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "restore refuses to run without --yes. The target database must already exist and")
 	fmt.Fprintln(w, "be empty (no config/jobs/audit/ai schema and no user relations). --data-dir receives")
 	fmt.Fprintln(w, "pki/ca.crt, pki/ca.key, keys/master.key and anchors/latest.json (0600); differing")
-	fmt.Fprintln(w, "existing key/CA files are never overwritten. When --vm-url is omitted, the")
-	fmt.Fprintln(w, "VictoriaMetrics native import is skipped and reported as skipped.")
+	fmt.Fprintln(w, "existing key/CA files are never overwritten. VictoriaMetrics backups import via")
+	fmt.Fprintln(w, "--vm-url; Prometheus backups are unpacked into an empty --prometheus-dir.")
+	fmt.Fprintln(w, "When the matching option is omitted, metrics restoration is skipped and reported.")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Use --passphrase env:MICROMGR_BACKUP_PASSPHRASE to read the passphrase from the environment.")
 }
@@ -78,6 +80,7 @@ func runRestore(args []string, stdout, stderr io.Writer) int {
 	databaseURL := fs.String("database-url", "", "connection URL of an existing, empty target database")
 	dataDir := fs.String("data-dir", "", "new data directory for pki/keys/anchors")
 	vmURL := fs.String("vm-url", "", "optional new VictoriaMetrics base URL for native import")
+	promDir := fs.String("prometheus-dir", "", "optional new/empty Prometheus data directory for TSDB snapshot extraction")
 	yes := fs.Bool("yes", false, "confirm the restore (required)")
 	fs.Usage = func() { usage(stderr) }
 	if err := fs.Parse(args); err != nil {
@@ -123,11 +126,12 @@ func runRestore(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	res, err := backup.RestoreToNewEnvironment(ctx, backup.RestoreOptions{
-		BackupPath:  *backupPath,
-		Passphrase:  passphrase,
-		DatabaseURL: *databaseURL,
-		DataDir:     *dataDir,
-		VMURL:       *vmURL,
+		BackupPath:    *backupPath,
+		Passphrase:    passphrase,
+		DatabaseURL:   *databaseURL,
+		DataDir:       *dataDir,
+		VMURL:         *vmURL,
+		PrometheusDir: *promDir,
 	})
 	if res != nil {
 		fmt.Fprintln(stdout, "Restore steps:")

@@ -68,9 +68,17 @@ type DBInfo struct {
 	DumpBytes            int64            `json:"dump_bytes"`
 }
 
-// VMInfo records the size of the VictoriaMetrics native export.
+// VMInfo records the size of the metrics snapshot payload (VictoriaMetrics
+// native export or, for Prometheus, the compressed TSDB snapshot archive).
 type VMInfo struct {
 	ExportBytes int64 `json:"export_bytes"`
+}
+
+// PrometheusInfo describes a Prometheus TSDB snapshot archived in the backup.
+type PrometheusInfo struct {
+	SnapshotName  string `json:"snapshot_name,omitempty"`
+	ArchiveFormat string `json:"archive_format,omitempty"`
+	ExportBytes   int64  `json:"export_bytes,omitempty"`
 }
 
 // KeyInfo records whether the master key came from an injected environment
@@ -90,7 +98,12 @@ type Manifest struct {
 	Include    IncludeSet `json:"include"`
 	DB         DBInfo     `json:"db"`
 	VM         VMInfo     `json:"vm"`
-	MasterKey  KeyInfo    `json:"master_key"`
+	// MetricsBackend is "victoriametrics" (default for legacy manifests) or
+	// "prometheus". The file vm/export.native is reused as the encrypted
+	// archive member for metrics data to keep backups backward compatible.
+	MetricsBackend string          `json:"metrics_backend,omitempty"`
+	Prometheus     *PrometheusInfo `json:"prometheus,omitempty"`
+	MasterKey      KeyInfo         `json:"master_key"`
 }
 
 // backupDataPaths is the complete whitelist of data members that may appear

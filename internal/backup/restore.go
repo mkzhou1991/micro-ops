@@ -18,11 +18,12 @@ import (
 
 // RestoreOptions configures a restore into a new environment via micromgrctl.
 type RestoreOptions struct {
-	BackupPath  string
-	Passphrase  []byte
-	DatabaseURL string
-	DataDir     string
-	VMURL       string
+	BackupPath    string
+	Passphrase    []byte
+	DatabaseURL   string
+	DataDir       string
+	VMURL         string
+	PrometheusDir string
 }
 
 // RestoreResult is the verification summary printed by micromgrctl.
@@ -263,6 +264,24 @@ func RestoreToNewEnvironment(ctx context.Context, opts RestoreOptions) (res *Res
 	}
 
 	_ = run("vm_import", func(c context.Context) (string, string) {
+		if normalizeMetricsBackend(manifest.MetricsBackend) == "prometheus" {
+			size, verifyErr := verifyVMExportFile(tempDir, manifest)
+			if verifyErr != nil {
+				res.VMImport = "failed"
+				return StepFailed, verifyErr.Error()
+			}
+			dir := strings.TrimSpace(opts.PrometheusDir)
+			if dir == "" {
+				res.VMImport = "skipped"
+				return StepSkipped, fmt.Sprintf("备份包含 Prometheus TSDB 快照归档（%d 字节）；未提供 --prometheus-dir，跳过解包（vm/export.native 保留在备份包内，未修改任何 Prometheus 数据目录）", size)
+			}
+			if extractErr := extractPrometheusSnapshot(filepath.Join(tempDir, "vm", "export.native"), dir); extractErr != nil {
+				res.VMImport = "failed"
+				return StepFailed, "Prometheus 快照解包失败：" + extractErr.Error()
+			}
+			res.VMImport = "prometheus_extracted"
+			return StepPassed, fmt.Sprintf("已将 Prometheus TSDB 快照归档（%d 字节）解包到新的数据目录 %s；请先确认目标目录为空并以相同 Prometheus 版本启动新实例", size, dir)
+		}
 		vmURL := strings.TrimSpace(opts.VMURL)
 		if vmURL == "" {
 			res.VMImport = "skipped"
