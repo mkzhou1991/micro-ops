@@ -107,7 +107,7 @@ function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route element={<Layout />}>
           <Route index element={<DashboardPage />} />
-          <Route path="metrics" element={<MetricsPage />} />
+          <Route path="observability" element={<MetricsPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="alerts/:id" element={<AlertDetailPage />} />
           <Route path="threats" element={<ThreatsPage />} />

@@ -93,7 +93,7 @@ export default function SelfMonPage() {
   const errors = data.recent_errors ?? [];
   const dbPill = okPill(db?.ok);
   const vmPill = okPill(vm?.ok);
-  const servicesUnhealthy = services.filter((s) => !['ok', 'up', 'healthy', 'running', 'ready', 'online'].includes((s.status ?? '').toLowerCase())).length;
+  const servicesUnhealthy = services.filter((s) => !['ok', 'up', 'healthy', 'running', 'ready', 'online', 'success', 'succeeded'].includes((s.status ?? '').toLowerCase())).length;
 
   const healthRows: { key: string; icon: React.ReactNode; title: string; ok?: boolean; note: React.ReactNode; extra?: React.ReactNode }[] = [
     {

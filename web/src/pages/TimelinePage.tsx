@@ -273,14 +273,14 @@ export default function TimelinePage() {
     points: s.points,
   }));
   const metricHref = metricDef
-    ? `/metrics${buildQuery({
+    ? `/observability${buildQuery({
       metrics: metricDef.key,
       hosts: hostId || undefined,
       range: range === 'custom' ? 'custom' : range,
       from: range === 'custom' ? fromParam : undefined,
       to: range === 'custom' ? toParam : undefined,
     })}`
-    : '/metrics';
+    : '/observability';
 
   if (!canRead) {
     return (
