@@ -48,6 +48,7 @@ services:
       args:
         REGISTRY: ${MICROMGR_REGISTRY:-docker.m.daocloud.io/library/}
         VERSION: ${MICROMGR_VERSION:-1.0.0}
+        GOPROXY: "${MICROMGR_GO_PROXY:-https://proxy.golang.org,direct}"
     restart: unless-stopped
     environment:
       MICROMGR_ADDR: "0.0.0.0:8080"

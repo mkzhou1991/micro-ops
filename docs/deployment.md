@@ -1,6 +1,8 @@
 # MicroOps 部署与运维指南
 
 > **v1.0.0 部署变更（优先于下文历史基线）**：默认 Compose（[`deploy/docker-compose.yml`](../deploy/docker-compose.yml)）已切换为 **PostgreSQL 16 + Prometheus 3.5.0 + 控制面**，默认指标/告警保留 400 天；必填 `MICROMGR_METRICS_SCRAPE_TOKEN`，Prometheus 仅内部可达且调试端口绑定回环。Prometheus 快照备份通过只读挂载 `MICROMGR_PROMETHEUS_DATA_DIR=/prometheus` 完成，恢复用 `micromgrctl restore --prometheus-dir`。VictoriaMetrics 仍受支持，legacy 部署使用 [`deploy/docker-compose.victoriametrics.yml`](../deploy/docker-compose.victoriametrics.yml)。完整环境变量、容量与排障说明见 [Observability 手册](observability.md)；下文涉及旧版 VictoriaMetrics/30 天保留和旧 Compose 结构的描述作为历史基线保留，不再代表 v1.0 默认栈。
+>
+> **构建镜像代理**（受限网络/内网构建）：镜像构建阶段的 Go 模块与 npm 依赖下载可通过环境变量切换镜像源——`MICROMGR_GO_PROXY`（默认 `https://proxy.golang.org,direct`，国内可用 `https://goproxy.cn,direct`）与 `MICROMGR_NPM_REGISTRY`（默认 `https://registry.npmjs.org`，国内可用 `https://registry.npmmirror.com`）。写入 `.env` 后 `docker compose build` 即生效；详见 [`.env.example`](../.env.example)。
 
 > 适用版本：与 [ADR-020 Agent 拉模型](adr/ADR-020-agent-pull.md) 及当前仓库实现一致。  
 > 相关文件：[根 README 部署概述](../README.md)、[安全检查清单](security/security-checklist.md)、[策略示例](../deploy/policy.example.json)、[helper 单元](../deploy/systemd/micromgr-helper.service)、[agent 单元](../deploy/systemd/micromgr-agent.service)、[安装脚本](../scripts/install-agent.sh)、[运维 Runbook](operations/runbook.md)。  
