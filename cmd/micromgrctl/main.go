@@ -81,6 +81,8 @@ func runRestore(args []string, stdout, stderr io.Writer) int {
 	dataDir := fs.String("data-dir", "", "new data directory for pki/keys/anchors")
 	vmURL := fs.String("vm-url", "", "optional new VictoriaMetrics base URL for native import")
 	promDir := fs.String("prometheus-dir", "", "optional new/empty Prometheus data directory for TSDB snapshot extraction")
+	promUID := fs.Int("prometheus-uid", 65534, "owner UID for extracted Prometheus data (official image runs as nobody: 65534)")
+	promGID := fs.Int("prometheus-gid", 65534, "owner GID for extracted Prometheus data (official image runs as nobody: 65534)")
 	yes := fs.Bool("yes", false, "confirm the restore (required)")
 	fs.Usage = func() { usage(stderr) }
 	if err := fs.Parse(args); err != nil {
@@ -132,6 +134,8 @@ func runRestore(args []string, stdout, stderr io.Writer) int {
 		DataDir:       *dataDir,
 		VMURL:         *vmURL,
 		PrometheusDir: *promDir,
+		PrometheusUID: *promUID,
+		PrometheusGID: *promGID,
 	})
 	if res != nil {
 		fmt.Fprintln(stdout, "Restore steps:")

@@ -268,3 +268,19 @@ func extractPrometheusSnapshot(archivePath, destDir string) error {
 	}
 	return nil
 }
+
+// applyPrometheusOwnership recursively sets ownership of the restored data
+// directory. uid/gid zero leaves the tree untouched (e.g. root-run Prometheus
+// or non-POSIX test hosts). The CLI defaults to 65534:65534 for the official
+// Prometheus image.
+func applyPrometheusOwnership(root string, uid, gid int) error {
+	if uid == 0 && gid == 0 {
+		return nil
+	}
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		return os.Lchown(p, uid, gid)
+	})
+}

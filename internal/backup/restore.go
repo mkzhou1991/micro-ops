@@ -24,6 +24,11 @@ type RestoreOptions struct {
 	DataDir       string
 	VMURL         string
 	PrometheusDir string
+	// PrometheusUID/GID set ownership of the extracted Prometheus data tree so
+	// an unprivileged Prometheus (the official image runs as nobody 65534) can
+	// open blocks and create lock/WAL/query files. Both zero skip chown.
+	PrometheusUID int
+	PrometheusGID int
 }
 
 // RestoreResult is the verification summary printed by micromgrctl.
@@ -278,6 +283,10 @@ func RestoreToNewEnvironment(ctx context.Context, opts RestoreOptions) (res *Res
 			if extractErr := extractPrometheusSnapshot(filepath.Join(tempDir, "vm", "export.native"), dir); extractErr != nil {
 				res.VMImport = "failed"
 				return StepFailed, "Prometheus 快照解包失败：" + extractErr.Error()
+			}
+			if chownErr := applyPrometheusOwnership(dir, opts.PrometheusUID, opts.PrometheusGID); chownErr != nil {
+				res.VMImport = "failed"
+				return StepFailed, "Prometheus 数据目录归属调整失败（请以 root 运行或指定 --prometheus-uid/--prometheus-gid）：" + chownErr.Error()
 			}
 			res.VMImport = "prometheus_extracted"
 			return StepPassed, fmt.Sprintf("已将 Prometheus TSDB 快照归档（%d 字节）解包到新的数据目录 %s；请先确认目标目录为空并以相同 Prometheus 版本启动新实例", size, dir)
