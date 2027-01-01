@@ -199,7 +199,10 @@ if [ -n "$SERVER" ] || [ -n "$CA_URL" ] || [ -n "$CA_SHA256" ]; then
   [ -n "$SERVER" ] || die "缺少 --server（或环境变量 MICROMGR_AGENT_SERVER）"
   [ -n "$CA_URL" ] || die "缺少 --ca-url（或环境变量 MICROMGR_AGENT_CA_URL）"
   [ -n "$CA_SHA256" ] || die "缺少 --ca-sha256（或环境变量 MICROMGR_AGENT_CA_SHA256）"
-  [[ "$SERVER" =~ ^[A-Za-z0-9._:\[\]-]+$ ]] || die "--server 格式不合法（应为 host:port）"
+  # Bash 4.2 (CentOS/RHEL 7) treats \[ inside a bracket expression differently
+  # from newer Bash releases; use an alternation so IPv4/hostnames and bracketed
+  # IPv6 literals are accepted there as well. A port is required.
+  [[ "$SERVER" =~ ^([A-Za-z0-9._:-]+|\[[0-9A-Fa-f:]+\]):[0-9]+$ ]] || die "--server 格式不合法（应为 host:port）"
   [[ "$CA_URL" =~ ^https?://[^[:space:]\"\\]+$ ]] || die "--ca-url 应为 http(s):// URL 且不含空白/引号"
   if [[ "$CA_URL" == http://* ]]; then
     warn "CA 下载 URL 使用明文 HTTP；首次登记时依赖 --ca-sha256 指纹校验，生产建议改为 HTTPS 反向代理地址"
@@ -488,10 +491,13 @@ EOF
 
 run_enroll() {
   local as_agent=()
-  if command -v setpriv >/dev/null 2>&1; then
-    as_agent=(setpriv --reuid="$AGENT_USER" --regid="$AGENT_GROUP" --init-groups)
-  elif command -v runuser >/dev/null 2>&1; then
+  # Prefer runuser: util-linux 2.23 on CentOS/RHEL 7 only accepts numeric IDs
+  # for setpriv --reuid/--regid and lacks --init-groups.
+  if command -v runuser >/dev/null 2>&1; then
     as_agent=(runuser -u "$AGENT_USER" --)
+  elif command -v setpriv >/dev/null 2>&1; then
+    AGENT_GID="$(id -g "$AGENT_USER")"
+    as_agent=(setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups)
   else
     die "需要 util-linux 的 setpriv 或 runuser 才能以 $AGENT_USER 身份登记"
   fi

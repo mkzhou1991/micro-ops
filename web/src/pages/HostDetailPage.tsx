@@ -497,6 +497,31 @@ function renderContainerCell(key: string, value: unknown): React.ReactNode {
   }
   if (k === 'cpu_percent' && typeof value === 'number') return `${value.toFixed(1)}%`;
   if ((k === 'memory_bytes' || k.endsWith('_bytes')) && typeof value === 'number') return fmtBytes(value);
+  if (k === 'ports' && Array.isArray(value)) {
+    if (value.length === 0) return <span className="muted">—</span>;
+    const parts = value.map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object') {
+        const p = item as Record<string, unknown>;
+        const priv = p.PrivatePort ?? p.private_port ?? p.container_port;
+        const pub = p.PublicPort ?? p.public_port ?? p.host_port;
+        const typ = p.Type ?? p.type ?? p.proto ?? 'tcp';
+        const ip = p.IP ?? p.ip ?? p.host_ip ?? '';
+        if (priv !== undefined && pub !== undefined && pub !== null && pub !== 0) {
+          return `${ip ? `${String(ip)}:` : ''}${String(pub)} → ${String(priv)}/${String(typ)}`;
+        }
+        if (priv !== undefined) return `${String(priv)}/${String(typ)}`;
+      }
+      return JSON.stringify(item);
+    });
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {parts.map((part, i) => (
+          <div key={`${part}-${i}`} className="mono small">{part}</div>
+        ))}
+      </div>
+    );
+  }
   if (typeof value === 'object') return <span className="mono small breakable">{JSON.stringify(value)}</span>;
   return <span className={k === 'name' || k === 'image' || k === 'id' ? 'mono' : ''}>{String(value)}</span>;
 }
@@ -519,24 +544,23 @@ function ContainersTab({ hostId }: { hostId: string }) {
   if (data.containers.length === 0) {
     return <div className="card"><EmptyState icon={<Container size={22} />} title="该主机暂无容器" description="没有发现运行中或已停止的容器。" /></div>;
   }
-  const preferred = ['name', 'Name', 'id', 'ID', 'image', 'Image', 'state', 'State', 'status', 'Status', 'ports', 'Ports', 'cpu_percent', 'memory_bytes', 'created_at', 'CreatedAt'];
+  // Show the fields operators actually need; raw Docker IDs/timestamps used to
+  // squeeze the port mappings into an unreadable single column.
+  const preferred = ['name', 'Name', 'image', 'Image', 'state', 'State', 'status', 'Status', 'ports', 'Ports', 'health', 'Health', 'cpu_percent', 'memory_bytes'];
   const allKeys = Array.from(new Set(data.containers.flatMap((c) => Object.keys(c))));
-  const keys = [
-    ...preferred.filter((k) => allKeys.includes(k)),
-    ...allKeys.filter((k) => !preferred.includes(k)),
-  ].slice(0, 10);
+  const keys = preferred.filter((k) => allKeys.includes(k)).slice(0, 8);
   return (
     <div className="stack-md">
       <div className="warn-banner gray"><Info size={15} /><div>容器列表为只读展示（共 {data.containers.length} 个）。容器启停、重启等操作仅通过受控动作入口发起，并受 container.manage 能力约束。</div></div>
       <div className="table-wrap">
-        <table className="table" style={{ minWidth: 820 }}>
+        <table className="table" style={{ minWidth: 960 }}>
           <thead>
             <tr>{keys.map((k) => <th key={k} className="mono" style={{ textTransform: 'none', letterSpacing: 0 }}>{k}</th>)}</tr>
           </thead>
           <tbody>
             {data.containers.map((c, i) => (
               <tr key={String(c.id ?? c.ID ?? c.name ?? c.Name ?? i)}>
-                {keys.map((k) => <td key={k} style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>{renderContainerCell(k, (c as Record<string, unknown>)[k])}</td>)}
+                {keys.map((k) => <td key={k} style={{ maxWidth: k === 'ports' || k === 'Ports' ? 360 : 300, overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'top' }}>{renderContainerCell(k, (c as Record<string, unknown>)[k])}</td>)}
               </tr>
             ))}
           </tbody>
