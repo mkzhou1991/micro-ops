@@ -39,9 +39,17 @@ type netCounters struct {
 
 type diskSample struct {
 	Name             string
+	Device           string
 	Mountpoint       string
+	FSType           string
 	UsedPercent      float64
 	InodeUsedPercent float64
+	SizeBytes        float64
+	AvailBytes       float64
+	FreeBytes        float64
+	Files            float64
+	FilesFree        float64
+	ReadOnly         bool
 }
 
 func sanitizeLabelString(s string, max int) string {

@@ -8,344 +8,401 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
 
-var safeLabelRE = regexp.MustCompile(`^[A-Za-z0-9_.:@/-]+$`)
+// linuxState holds the previous scrape snapshot for rate calculations and
+// agent self-observability. collectMu (collector_mutex.go) serializes access.
+type linuxState struct {
+	prevCPU      map[string]cpuLine
+	hasCPU       bool
+	prevNet      map[string]netCounters
+	prevNetTime  time.Time
+	hasNet       bool
+	lastDuration float64
+	lastSuccess  bool
+	errorsTotal  uint64
+}
 
+var collectorRuntime = linuxState{lastSuccess: true}
+
+// collectLocked produces one coherent Prometheus-text sample set. Collection is
+// best-effort per subsystem: an unreadable optional file skips its metrics and
+// increments the agent error counter, without failing the whole scrape.
 func (c *Collector) collectLocked() (string, error) {
-	now := time.Now()
+	started := time.Now()
 	var sb strings.Builder
-	sb.WriteString("# HELP micromgr_agent_info Agent build info\n# TYPE micromgr_agent_info gauge\n")
-	fmt.Fprintf(&sb, "micromgr_agent_info{version=%q} 1\n", c.Version)
+	state := &collectorRuntime
+	curErrors := 0
 
-	if cpu, ok := c.cpuDelta(); ok {
-		fmt.Fprintf(&sb, "micromgr_cpu_usage_percent %.4f\n", cpu.usage)
-		fmt.Fprintf(&sb, "micromgr_cpu_mode_percent{mode=\"user\"} %.4f\n", cpu.user)
-		fmt.Fprintf(&sb, "micromgr_cpu_mode_percent{mode=\"system\"} %.4f\n", cpu.system)
-		fmt.Fprintf(&sb, "micromgr_cpu_mode_percent{mode=\"iowait\"} %.4f\n", cpu.iowait)
-		fmt.Fprintf(&sb, "micromgr_cpu_mode_percent{mode=\"steal\"} %.4f\n", cpu.steal)
+	fmt.Fprintf(&sb, "# HELP micromgr_agent_info Agent build info\n# TYPE micromgr_agent_info gauge\nmicromgr_agent_info{version=%q} 1\n", c.Version)
+	fmt.Fprintf(&sb, "micromgr_agent_collect_duration_seconds %.6f\n", state.lastDuration)
+	fmt.Fprintf(&sb, "micromgr_agent_collect_errors_total %d\n", state.errorsTotal)
+	success := 0.0
+	if state.lastSuccess {
+		success = 1
+	}
+	fmt.Fprintf(&sb, "micromgr_agent_collect_success %.0f\n", success)
+
+	// ---------------- CPU / load / kernel counters ----------------
+	if raw, err := os.ReadFile("/proc/stat"); err != nil {
+		curErrors++
+	} else {
+		lines := parseCPULines(string(raw))
+		if len(lines) == 0 {
+			curErrors++
+		} else {
+			if !state.hasCPU {
+				state.prevCPU = lines
+				state.hasCPU = true
+				time.Sleep(120 * time.Millisecond)
+				if raw2, err2 := os.ReadFile("/proc/stat"); err2 == nil {
+					if l2 := parseCPULines(string(raw2)); len(l2) > 0 {
+						lines = l2
+					}
+				}
+			}
+			comp := computeCPUPercents(state.prevCPU, lines)
+			state.prevCPU = lines
+			fmt.Fprintf(&sb, "micromgr_cpu_usage_percent %.4f\n", comp.UsagePercent)
+			for _, mode := range cpuModeOrder {
+				fmt.Fprintf(&sb, "micromgr_cpu_mode_percent{mode=%q} %.4f\n", mode, comp.Modes[mode])
+			}
+			for _, core := range comp.Cores {
+				fmt.Fprintf(&sb, "micromgr_cpu_core_usage_percent{cpu=%q} %.4f\n", core.CPU, core.Usage)
+			}
+		}
+		if totals := parseProcStatTotals(string(raw)); len(totals) > 0 {
+			if v, ok := totals["btime"]; ok {
+				fmt.Fprintf(&sb, "node_boot_time_seconds %.0f\n", v)
+			}
+			if v, ok := totals["processes"]; ok {
+				fmt.Fprintf(&sb, "node_forks_total %.0f\n", v)
+			}
+			if v, ok := totals["procs_running"]; ok {
+				fmt.Fprintf(&sb, "micromgr_procs_running %.0f\n", v)
+			}
+			if v, ok := totals["procs_blocked"]; ok {
+				fmt.Fprintf(&sb, "node_procs_blocked %.0f\n", v)
+			}
+			if v, ok := totals["ctxt"]; ok {
+				fmt.Fprintf(&sb, "node_context_switches_total %.0f\n", v)
+			}
+			if v, ok := totals["intr"]; ok {
+				fmt.Fprintf(&sb, "node_intr_total %.0f\n", v)
+			}
+		}
 	}
 	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
 		f := strings.Fields(string(raw))
 		if len(f) >= 3 {
 			fmt.Fprintf(&sb, "micromgr_load1 %s\nmicromgr_load5 %s\nmicromgr_load15 %s\n", f[0], f[1], f[2])
 		}
+	} else {
+		curErrors++
 	}
-	writeMeminfo(&sb)
-	for _, d := range collectFilesystems() {
-		fmt.Fprintf(&sb, "micromgr_filesystem_used_percent{device=%q,mountpoint=%q} %.4f\n",
-			sanitizeLabelString(d.Name, 64), sanitizeLabelString(d.Mountpoint, 128), d.UsedPercent)
-		fmt.Fprintf(&sb, "micromgr_filesystem_inode_used_percent{device=%q,mountpoint=%q} %.4f\n",
-			sanitizeLabelString(d.Name, 64), sanitizeLabelString(d.Mountpoint, 128), d.InodeUsedPercent)
+
+	// ---------------- Memory / swap ----------------
+	if raw, err := os.ReadFile("/proc/meminfo"); err == nil {
+		vals := parseMeminfo(string(raw))
+		total := vals["MemTotal"]
+		avail := vals["MemAvailable"]
+		if avail == 0 && total > 0 {
+			avail = vals["MemFree"] + vals["Buffers"] + vals["Cached"]
+		}
+		if total > 0 {
+			fmt.Fprintf(&sb, "micromgr_memory_used_percent %.4f\n", clampPct((total-avail)/total*100))
+			fmt.Fprintf(&sb, "micromgr_memory_available_bytes %.0f\n", avail)
+		}
+		swapTotal, swapFree := vals["SwapTotal"], vals["SwapFree"]
+		if swapTotal > 0 {
+			fmt.Fprintf(&sb, "micromgr_swap_used_percent %.4f\n", clampPct((swapTotal-swapFree)/swapTotal*100))
+		} else {
+			fmt.Fprintf(&sb, "micromgr_swap_used_percent 0\n")
+		}
+		for _, m := range []struct {
+			memKey string
+			metric string
+		}{
+			{"MemTotal", "node_memory_MemTotal_bytes"}, {"MemFree", "node_memory_MemFree_bytes"},
+			{"Buffers", "node_memory_Buffers_bytes"}, {"Cached", "node_memory_Cached_bytes"},
+			{"Active", "node_memory_Active_bytes"}, {"Inactive", "node_memory_Inactive_bytes"},
+			{"Dirty", "node_memory_Dirty_bytes"}, {"Writeback", "node_memory_Writeback_bytes"},
+			{"SwapTotal", "node_memory_SwapTotal_bytes"}, {"SwapFree", "node_memory_SwapFree_bytes"},
+			{"Slab", "node_memory_Slab_bytes"}, {"SReclaimable", "node_memory_SReclaimable_bytes"},
+			{"Shmem", "node_memory_Shmem_bytes"},
+		} {
+			if v, ok := vals[m.memKey]; ok {
+				fmt.Fprintf(&sb, "%s %.0f\n", m.metric, v)
+			}
+		}
+	} else {
+		curErrors++
 	}
-	c.writeNetwork(&sb, now)
-	writeTCPStates(&sb)
-	if raw, err := os.ReadFile("/proc/uptime"); err == nil {
-		f := strings.Fields(string(raw))
-		if len(f) > 0 {
-			fmt.Fprintf(&sb, "micromgr_uptime_seconds %s\n", f[0])
+
+	// ---------------- Filesystems ----------------
+	if raw, err := os.ReadFile("/proc/mounts"); err == nil {
+		for _, d := range statFilesystems(filterMountEntries(parseMountEntries(string(raw)))) {
+			dev := sanitizeLabelString(d.Device, 64)
+			mp := sanitizeLabelString(d.Mountpoint, 128)
+			fmt.Fprintf(&sb, "micromgr_filesystem_used_percent{device=%q,mountpoint=%q} %.4f\n", dev, mp, d.UsedPercent)
+			fmt.Fprintf(&sb, "micromgr_filesystem_inode_used_percent{device=%q,mountpoint=%q} %.4f\n", dev, mp, d.InodeUsedPercent)
+			fsType := sanitizeLabelString(d.FSType, 32)
+			fmt.Fprintf(&sb, "node_filesystem_size_bytes{device=%q,mountpoint=%q,fstype=%q} %.0f\n", dev, mp, fsType, d.SizeBytes)
+			fmt.Fprintf(&sb, "node_filesystem_avail_bytes{device=%q,mountpoint=%q,fstype=%q} %.0f\n", dev, mp, fsType, d.AvailBytes)
+			fmt.Fprintf(&sb, "node_filesystem_free_bytes{device=%q,mountpoint=%q,fstype=%q} %.0f\n", dev, mp, fsType, d.FreeBytes)
+			fmt.Fprintf(&sb, "node_filesystem_files{device=%q,mountpoint=%q,fstype=%q} %.0f\n", dev, mp, fsType, d.Files)
+			fmt.Fprintf(&sb, "node_filesystem_files_free{device=%q,mountpoint=%q,fstype=%q} %.0f\n", dev, mp, fsType, d.FilesFree)
+			ro := 0
+			if d.ReadOnly {
+				ro = 1
+			}
+			fmt.Fprintf(&sb, "node_filesystem_readonly{device=%q,mountpoint=%q,fstype=%q} %d\n", dev, mp, fsType, ro)
+		}
+	} else {
+		curErrors++
+	}
+
+	// ---------------- Block device I/O ----------------
+	if raw, err := os.ReadFile("/proc/diskstats"); err == nil {
+		for _, d := range parseDiskStats(string(raw), readWholeBlockDevices()) {
+			dev := sanitizeLabelString(d.Device, 64)
+			fmt.Fprintf(&sb, "node_disk_reads_completed_total{device=%q} %.0f\n", dev, d.Reads)
+			fmt.Fprintf(&sb, "node_disk_read_bytes_total{device=%q} %.0f\n", dev, d.ReadBytes)
+			fmt.Fprintf(&sb, "node_disk_read_time_seconds_total{device=%q} %.6f\n", dev, d.ReadSeconds)
+			fmt.Fprintf(&sb, "node_disk_writes_completed_total{device=%q} %.0f\n", dev, d.Writes)
+			fmt.Fprintf(&sb, "node_disk_written_bytes_total{device=%q} %.0f\n", dev, d.WrittenBytes)
+			fmt.Fprintf(&sb, "node_disk_write_time_seconds_total{device=%q} %.6f\n", dev, d.WriteSeconds)
+			fmt.Fprintf(&sb, "node_disk_io_now{device=%q} %.0f\n", dev, d.InProgress)
+			fmt.Fprintf(&sb, "node_disk_io_time_seconds_total{device=%q} %.6f\n", dev, d.IOTimeSeconds)
+		}
+	} else {
+		curErrors++
+	}
+
+	// ---------------- Network interfaces ----------------
+	curNet := map[string]netCounters{}
+	if raw, err := os.ReadFile("/proc/net/dev"); err == nil {
+		curNet = parseNetDev(string(raw))
+		now := time.Now()
+		for _, nic := range sortedNetNames(curNet) {
+			cnt := curNet[nic]
+			label := sanitizeLabelString(nic, 32)
+			rx, tx, rxPps, txPps, rxErr, txErr, rxDrop, txDrop := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+			if state.hasNet {
+				if p, ok := state.prevNet[nic]; ok {
+					if dt := now.Sub(state.prevNetTime).Seconds(); dt > 0.2 {
+						rx = max0((cnt.rxBytes - p.rxBytes) / dt)
+						tx = max0((cnt.txBytes - p.txBytes) / dt)
+						rxPps = max0((cnt.rxPackets - p.rxPackets) / dt)
+						txPps = max0((cnt.txPackets - p.txPackets) / dt)
+						rxErr = max0((cnt.rxErrors - p.rxErrors) / dt)
+						txErr = max0((cnt.txErrors - p.txErrors) / dt)
+						rxDrop = max0((cnt.rxDrops - p.rxDrops) / dt)
+						txDrop = max0((cnt.txDrops - p.txDrops) / dt)
+					}
+				}
+			}
+			if nic != "lo" {
+				fmt.Fprintf(&sb, "micromgr_network_receive_bytes_per_second{nic=%q} %.4f\n", label, rx)
+				fmt.Fprintf(&sb, "micromgr_network_transmit_bytes_per_second{nic=%q} %.4f\n", label, tx)
+				fmt.Fprintf(&sb, "micromgr_network_receive_packets_per_second{nic=%q} %.4f\n", label, rxPps)
+				fmt.Fprintf(&sb, "micromgr_network_transmit_packets_per_second{nic=%q} %.4f\n", label, txPps)
+				fmt.Fprintf(&sb, "micromgr_network_receive_errors_per_second{nic=%q} %.4f\n", label, rxErr)
+				fmt.Fprintf(&sb, "micromgr_network_transmit_errors_per_second{nic=%q} %.4f\n", label, txErr)
+				fmt.Fprintf(&sb, "micromgr_network_receive_drops_per_second{nic=%q} %.4f\n", label, rxDrop)
+				fmt.Fprintf(&sb, "micromgr_network_transmit_drops_per_second{nic=%q} %.4f\n", label, txDrop)
+			}
+			fmt.Fprintf(&sb, "node_network_receive_bytes_total{nic=%q} %.0f\n", label, cnt.rxBytes)
+			fmt.Fprintf(&sb, "node_network_transmit_bytes_total{nic=%q} %.0f\n", label, cnt.txBytes)
+			fmt.Fprintf(&sb, "node_network_receive_packets_total{nic=%q} %.0f\n", label, cnt.rxPackets)
+			fmt.Fprintf(&sb, "node_network_transmit_packets_total{nic=%q} %.0f\n", label, cnt.txPackets)
+			fmt.Fprintf(&sb, "node_network_receive_errs_total{nic=%q} %.0f\n", label, cnt.rxErrors)
+			fmt.Fprintf(&sb, "node_network_transmit_errs_total{nic=%q} %.0f\n", label, cnt.txErrors)
+			fmt.Fprintf(&sb, "node_network_receive_drop_total{nic=%q} %.0f\n", label, cnt.rxDrops)
+			fmt.Fprintf(&sb, "node_network_transmit_drop_total{nic=%q} %.0f\n", label, cnt.txDrops)
+			fmt.Fprintf(&sb, "node_network_up{nic=%q} %d\n", label, readNetUp(nic))
+			if mtu, ok := readNetMTU(nic); ok {
+				fmt.Fprintf(&sb, "node_network_mtu_bytes{nic=%q} %.0f\n", label, mtu)
+			}
+		}
+		state.prevNet = curNet
+		state.prevNetTime = now
+		state.hasNet = true
+	} else {
+		curErrors++
+	}
+
+	// ---------------- TCP states / sockstat ----------------
+	var tcpRaw []string
+	if raw, err := os.ReadFile("/proc/net/tcp"); err == nil {
+		tcpRaw = append(tcpRaw, string(raw))
+	} else {
+		curErrors++
+	}
+	if raw, err := os.ReadFile("/proc/net/tcp6"); err == nil {
+		tcpRaw = append(tcpRaw, string(raw))
+	}
+	states := parseTCPStates(tcpRaw...)
+	emittedState := false
+	for _, st := range tcpStateOrder {
+		if n := states[st]; n > 0 {
+			fmt.Fprintf(&sb, "micromgr_tcp_connections{state=%q} %d\n", st, n)
+			emittedState = true
 		}
 	}
+	if !emittedState {
+		fmt.Fprintf(&sb, "micromgr_tcp_connections{state=\"LISTEN\"} 0\n")
+	}
+	if raw, err := os.ReadFile("/proc/net/sockstat"); err == nil {
+		vals := parseSockstat(string(raw))
+		for _, m := range []struct{ key, metric string }{
+			{"sockets_used", "node_sockstat_sockets_used"},
+			{"TCP_inuse", "node_sockstat_TCP_inuse"},
+			{"TCP_orphan", "node_sockstat_TCP_orphan"},
+			{"TCP_tw", "node_sockstat_TCP_tw"},
+			{"TCP_alloc", "node_sockstat_TCP_alloc"},
+			{"UDP_inuse", "node_sockstat_UDP_inuse"},
+		} {
+			if v, ok := vals[m.key]; ok {
+				fmt.Fprintf(&sb, "%s %.0f\n", m.metric, v)
+			}
+		}
+	} else {
+		curErrors++
+	}
+
+	// ---------------- Conntrack (optional) ----------------
+	countPath := "/proc/sys/net/netfilter/nf_conntrack_count"
+	maxPath := "/proc/sys/net/netfilter/nf_conntrack_max"
+	if raw, err := os.ReadFile(countPath); err == nil {
+		if v, ok := parseFirstFloat(string(raw)); ok {
+			fmt.Fprintf(&sb, "node_nf_conntrack_entries %.0f\n", v)
+		}
+	}
+	if raw, err := os.ReadFile(maxPath); err == nil {
+		if v, ok := parseFirstFloat(string(raw)); ok {
+			fmt.Fprintf(&sb, "node_nf_conntrack_entries_limit %.0f\n", v)
+		}
+	}
+
+	// ---------------- File handles / entropy / uptime ----------------
 	if raw, err := os.ReadFile("/proc/sys/fs/file-nr"); err == nil {
 		f := strings.Fields(string(raw))
 		if len(f) >= 3 {
 			used, _ := strconv.ParseFloat(f[0], 64)
 			max, _ := strconv.ParseFloat(f[2], 64)
+			fmt.Fprintf(&sb, "node_filefd_allocated %.0f\n", used)
+			fmt.Fprintf(&sb, "node_filefd_maximum %.0f\n", max)
 			if max > 0 {
-				fmt.Fprintf(&sb, "micromgr_filefd_used_percent %.4f\n", used/max*100)
+				fmt.Fprintf(&sb, "micromgr_filefd_used_percent %.4f\n", clampPct(used/max*100))
 			}
 		}
+	} else {
+		curErrors++
 	}
-	if raw, err := os.ReadFile("/proc/stat"); err == nil {
-		for _, line := range strings.Split(string(raw), "\n") {
-			if strings.HasPrefix(line, "procs_running ") {
-				f := strings.Fields(line)
-				if len(f) == 2 {
-					fmt.Fprintf(&sb, "micromgr_procs_running %s\n", f[1])
-				}
-				break
-			}
+	if raw, err := os.ReadFile("/proc/sys/kernel/random/entropy_avail"); err == nil {
+		if v, ok := parseFirstFloat(string(raw)); ok {
+			fmt.Fprintf(&sb, "node_entropy_available_bits %.0f\n", v)
 		}
 	}
+	if raw, err := os.ReadFile("/proc/sys/kernel/random/poolsize"); err == nil {
+		if v, ok := parseFirstFloat(string(raw)); ok {
+			fmt.Fprintf(&sb, "node_entropy_pool_size_bits %.0f\n", v)
+		}
+	}
+	if raw, err := os.ReadFile("/proc/uptime"); err == nil {
+		if v, ok := parseFirstFloat(string(raw)); ok {
+			fmt.Fprintf(&sb, "micromgr_uptime_seconds %.0f\n", v)
+		}
+	} else {
+		curErrors++
+	}
+
+	state.lastDuration = time.Since(started).Seconds()
+	state.lastSuccess = curErrors == 0
+	state.errorsTotal += uint64(curErrors)
 	return sb.String(), nil
 }
 
-type cpuDeltaResult struct {
-	usage, user, system, iowait, steal float64
-}
-
-var (
-	cpuMu       sync.Mutex
-	prevCPU     cpuTimes
-	prevNet     map[string]netCounters
-	prevNetTime time.Time
-	cpuHasPrev  bool
-	netHasPrev  bool
-)
-
-func readCPU() (cpuTimes, bool) {
-	raw, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return cpuTimes{}, false
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "cpu ") {
-			continue
-		}
-		f := strings.Fields(line)
-		if len(f) < 8 {
-			return cpuTimes{}, false
-		}
-		v := make([]float64, 0, 10)
-		for _, x := range f[1:] {
-			n, _ := strconv.ParseFloat(x, 64)
-			v = append(v, n)
-		}
-		// user nice system idle iowait irq softirq steal [guest guest_nice]
-		user, nice, system, idle, iowait, irq, softirq, steal := v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]
-		total := user + nice + system + idle + iowait + irq + softirq + steal
-		return cpuTimes{
-			total: total, idle: idle + iowait,
-			user: user + nice, system: system + irq + softirq, iowait: iowait, steal: steal,
-		}, true
-	}
-	return cpuTimes{}, false
-}
-
-func (c *Collector) cpuDelta() (cpuDeltaResult, bool) {
-	cpuMu.Lock()
-	defer cpuMu.Unlock()
-	cur, ok := readCPU()
-	if !ok {
-		return cpuDeltaResult{}, false
-	}
-	if !cpuHasPrev {
-		prevCPU = cur
-		cpuHasPrev = true
-		time.Sleep(120 * time.Millisecond)
-		cur, ok = readCPU()
-		if !ok {
-			return cpuDeltaResult{}, false
-		}
-	}
-	res := cpuDeltaResult{}
-	dt := cur.total - prevCPU.total
-	if dt > 0 {
-		res.usage = clampPct((1 - (cur.idle-prevCPU.idle)/dt) * 100)
-		res.user = clampPct((cur.user - prevCPU.user) / dt * 100)
-		res.system = clampPct((cur.system - prevCPU.system) / dt * 100)
-		res.iowait = clampPct((cur.iowait - prevCPU.iowait) / dt * 100)
-		res.steal = clampPct((cur.steal - prevCPU.steal) / dt * 100)
-	}
-	prevCPU = cur
-	return res, true
-}
-
-func clampPct(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 100 {
-		return 100
-	}
-	return v
-}
-
-func writeMeminfo(sb *strings.Builder) {
-	raw, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return
-	}
-	vals := map[string]float64{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		parts := strings.SplitN(line, ":", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		f := strings.Fields(parts[1])
-		if len(f) == 0 {
-			continue
-		}
-		n, _ := strconv.ParseFloat(f[0], 64)
-		if len(f) > 1 && f[1] == "kB" {
-			n *= 1024
-		}
-		vals[parts[0]] = n
-	}
-	total := vals["MemTotal"]
-	avail := vals["MemAvailable"]
-	if avail == 0 && total > 0 {
-		avail = vals["MemFree"] + vals["Buffers"] + vals["Cached"]
-	}
-	if total > 0 {
-		used := total - avail
-		fmt.Fprintf(sb, "micromgr_memory_used_percent %.4f\n", clampPct(used/total*100))
-		fmt.Fprintf(sb, "micromgr_memory_available_bytes %.0f\n", avail)
-	}
-	swapTotal, swapFree := vals["SwapTotal"], vals["SwapFree"]
-	if swapTotal > 0 {
-		fmt.Fprintf(sb, "micromgr_swap_used_percent %.4f\n", clampPct((swapTotal-swapFree)/swapTotal*100))
-	} else {
-		fmt.Fprintf(sb, "micromgr_swap_used_percent 0\n")
-	}
-}
-
-func collectFilesystems() []diskSample {
-	mounts := map[string]string{}
-	if raw, err := os.ReadFile("/proc/mounts"); err == nil {
-		for _, line := range strings.Split(string(raw), "\n") {
-			f := strings.Fields(line)
-			if len(f) >= 2 {
-				mounts[f[1]] = f[0]
-			}
-		}
-	}
-	candidates := []string{"/"}
-	for _, p := range []string{"/data", "/var/lib", "/home"} {
-		if st, err := os.Stat(p); err == nil && st.IsDir() {
-			candidates = append(candidates, p)
-		}
-	}
-	seen := map[string]bool{}
-	var out []diskSample
-	for _, mount := range candidates {
+func statFilesystems(entries []mountEntry) []diskSample {
+	out := make([]diskSample, 0, len(entries))
+	for _, e := range entries {
 		fs := syscall.Statfs_t{}
-		if err := syscall.Statfs(mount, &fs); err != nil || fs.Blocks == 0 {
+		if err := syscall.Statfs(e.Mountpoint, &fs); err != nil || fs.Blocks == 0 {
 			continue
 		}
-		key := fmt.Sprintf("%d:%d", fs.Blocks, fs.Bavail)
-		if mount != "/" && seen[key] {
-			continue
-		}
-		seen[key] = true
-		dev := mounts[mount]
+		dev := e.Device
 		if dev == "" || !safeLabelRE.MatchString(dev) {
-			dev = mount
+			dev = e.Mountpoint
 		}
 		usedPct := float64(fs.Blocks-fs.Bavail) / float64(fs.Blocks) * 100
 		inodePct := 0.0
 		if fs.Files > 0 {
 			inodePct = float64(fs.Files-fs.Ffree) / float64(fs.Files) * 100
 		}
-		out = append(out, diskSample{Name: dev, Mountpoint: mount, UsedPercent: usedPct, InodeUsedPercent: inodePct})
-		if len(out) >= 4 {
-			break
-		}
+		bsize := float64(fs.Bsize)
+		out = append(out, diskSample{
+			Device: dev, Mountpoint: e.Mountpoint, FSType: e.FSType,
+			UsedPercent: clampPct(usedPct), InodeUsedPercent: clampPct(inodePct),
+			SizeBytes: float64(fs.Blocks) * bsize, AvailBytes: float64(fs.Bavail) * bsize,
+			FreeBytes: float64(fs.Bfree) * bsize, Files: float64(fs.Files), FilesFree: float64(fs.Ffree),
+			// Linux ST_RDONLY is 0x1; syscall does not export the constant.
+			ReadOnly: e.ReadOnly || fs.Flags&1 != 0,
+		})
 	}
 	return out
 }
 
-func readNetCounters() map[string]netCounters {
-	out := map[string]netCounters{}
-	raw, err := os.ReadFile("/proc/net/dev")
+func readWholeBlockDevices() map[string]bool {
+	entries, err := os.ReadDir("/sys/block")
 	if err != nil {
-		return out
+		return nil
 	}
-	for i, line := range strings.Split(string(raw), "\n") {
-		if i < 2 || !strings.Contains(line, ":") {
+	out := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, "loop") || strings.HasPrefix(name, "ram") ||
+			strings.HasPrefix(name, "zram") || strings.HasPrefix(name, "fd") || strings.HasPrefix(name, "sr") {
 			continue
 		}
-		parts := strings.SplitN(line, ":", 2)
-		name := strings.TrimSpace(parts[0])
-		if name == "lo" || !safeLabelRE.MatchString(name) {
-			continue
-		}
-		f := strings.Fields(parts[1])
-		if len(f) < 16 {
-			continue
-		}
-		parse := func(idx int) float64 { n, _ := strconv.ParseFloat(f[idx], 64); return n }
-		out[name] = netCounters{
-			rxBytes: parse(0), rxPackets: parse(1), rxErrors: parse(2), rxDrops: parse(3),
-			txBytes: parse(8), txPackets: parse(9), txErrors: parse(10), txDrops: parse(11),
+		if safeLabelRE.MatchString(name) {
+			out[name] = true
 		}
 	}
 	return out
 }
 
-func (c *Collector) writeNetwork(sb *strings.Builder, now time.Time) {
-	cur := readNetCounters()
-	for nic, cnt := range cur {
-		var rxBps, txBps, rxPps, txPps, rxErr, txErr, rxDrop, txDrop float64
-		if netHasPrev {
-			dt := now.Sub(prevNetTime).Seconds()
-			if dt > 0.2 {
-				if p, ok := prevNet[nic]; ok {
-					rxBps = max0((cnt.rxBytes - p.rxBytes) / dt)
-					txBps = max0((cnt.txBytes - p.txBytes) / dt)
-					rxPps = max0((cnt.rxPackets - p.rxPackets) / dt)
-					txPps = max0((cnt.txPackets - p.txPackets) / dt)
-					rxErr = max0((cnt.rxErrors - p.rxErrors) / dt)
-					txErr = max0((cnt.txErrors - p.txErrors) / dt)
-					rxDrop = max0((cnt.rxDrops - p.rxDrops) / dt)
-					txDrop = max0((cnt.txDrops - p.txDrops) / dt)
-				}
-			}
+func readNetUp(nic string) int {
+	base := filepath.Join("/sys/class/net", nic)
+	if raw, err := os.ReadFile(filepath.Join(base, "carrier")); err == nil {
+		if strings.TrimSpace(string(raw)) == "1" {
+			return 1
 		}
-		label := sanitizeLabelString(nic, 32)
-		fmt.Fprintf(sb, "micromgr_network_receive_bytes_per_second{nic=%q} %.4f\n", label, rxBps)
-		fmt.Fprintf(sb, "micromgr_network_transmit_bytes_per_second{nic=%q} %.4f\n", label, txBps)
-		fmt.Fprintf(sb, "micromgr_network_receive_packets_per_second{nic=%q} %.4f\n", label, rxPps)
-		fmt.Fprintf(sb, "micromgr_network_transmit_packets_per_second{nic=%q} %.4f\n", label, txPps)
-		fmt.Fprintf(sb, "micromgr_network_receive_errors_per_second{nic=%q} %.4f\n", label, rxErr)
-		fmt.Fprintf(sb, "micromgr_network_transmit_errors_per_second{nic=%q} %.4f\n", label, txErr)
-		fmt.Fprintf(sb, "micromgr_network_receive_drops_per_second{nic=%q} %.4f\n", label, rxDrop)
-		fmt.Fprintf(sb, "micromgr_network_transmit_drops_per_second{nic=%q} %.4f\n", label, txDrop)
-	}
-	prevNet = cur
-	prevNetTime = now
-	netHasPrev = true
-}
-
-func max0(v float64) float64 {
-	if v < 0 || v != v {
 		return 0
 	}
-	return v
+	if raw, err := os.ReadFile(filepath.Join(base, "operstate")); err == nil {
+		if strings.TrimSpace(string(raw)) == "up" {
+			return 1
+		}
+	}
+	return 0
 }
 
-func writeTCPStates(sb *strings.Builder) {
-	states := map[string]int{}
-	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		for i, line := range strings.Split(string(raw), "\n") {
-			if i == 0 || strings.TrimSpace(line) == "" {
-				continue
-			}
-			f := strings.Fields(line)
-			if len(f) < 4 {
-				continue
-			}
-			state := strings.ToUpper(f[3])
-			// Map kernel TCP states to readable, low-cardinality labels.
-			names := map[string]string{
-				"01": "ESTABLISHED", "02": "SYN_SENT", "03": "SYN_RECV", "04": "FIN_WAIT1",
-				"05": "FIN_WAIT2", "06": "TIME_WAIT", "07": "CLOSE", "08": "CLOSE_WAIT",
-				"09": "LAST_ACK", "0A": "LISTEN", "0B": "CLOSING",
-			}
-			name := names[state]
-			if name == "" {
-				name = "OTHER"
-			}
-			states[name]++
-		}
+func readNetMTU(nic string) (float64, bool) {
+	raw, err := os.ReadFile(filepath.Join("/sys/class/net", nic, "mtu"))
+	if err != nil {
+		return 0, false
 	}
-	for state, n := range states {
-		fmt.Fprintf(sb, "micromgr_tcp_connections{state=%q} %d\n", state, n)
+	n, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64)
+	if err != nil || n <= 0 {
+		return 0, false
 	}
-	if len(states) == 0 {
-		fmt.Fprintf(sb, "micromgr_tcp_connections{state=\"LISTEN\"} 0\n")
-	}
+	return n, true
 }
 
 func collectHostInfo(version string) HostInfo {
@@ -423,8 +480,4 @@ func readMemTotal() int64 {
 		}
 	}
 	return 0
-}
-
-func init() {
-	_ = filepath.Separator
 }
