@@ -233,11 +233,11 @@ const METRIC_DEFS: { key: string; title: string; unit: string; fixedRange?: [num
   { key: 'cpu_percent', title: 'CPU 使用率', unit: '%', fixedRange: [0, 100], color: '#2563eb' },
   { key: 'memory_percent', title: '内存使用率', unit: '%', fixedRange: [0, 100], color: '#7c3aed' },
   { key: 'disk_percent', title: '磁盘使用率', unit: '%', fixedRange: [0, 100], color: '#d97706' },
-  { key: 'net_rx_bps', title: '网络接收速率', unit: 'bps', color: '#0891b2' },
-  { key: 'net_tx_bps', title: '网络发送速率', unit: 'bps', color: '#059669' },
+  { key: 'net_rx_bps', title: '网络接收速率', unit: 'B/s', color: '#0891b2' },
+  { key: 'net_tx_bps', title: '网络发送速率', unit: 'B/s', color: '#059669' },
 ];
 
-type MetricRange = '1h' | '6h' | '24h' | '7d';
+type MetricRange = '1h' | '6h' | '24h' | '7d' | '30d' | '90d';
 
 function seriesName(s: { labels?: Record<string, string> }, fallback: string): string {
   if (s.labels && Object.keys(s.labels).length > 0) {
@@ -338,7 +338,7 @@ function MetricsTab({ hostId, isOnline }: { hostId: string; isOnline: boolean })
       <div className="row between wrap">
         <div className="row">
           <span className="small muted">时间范围</span>
-          <Segmented<MetricRange> value={range} onChange={setRange} ariaLabel="指标时间范围" options={[{ value: '1h', label: '1 小时' }, { value: '6h', label: '6 小时' }, { value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }]} />
+          <Segmented<MetricRange> value={range} onChange={setRange} ariaLabel="指标时间范围" options={[{ value: '1h', label: '1 小时' }, { value: '6h', label: '6 小时' }, { value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }, { value: '30d', label: '30 天' }, { value: '90d', label: '90 天' }]} />
           {q.isFetching ? <span className="small muted">正在加载…</span> : null}
         </div>
         <Btn size="sm" icon={<RefreshCw size={13} />} onClick={() => { void q.refetch(); void detailQuery.refetch(); }}>刷新</Btn>

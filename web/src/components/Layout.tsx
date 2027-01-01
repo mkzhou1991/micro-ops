@@ -6,6 +6,7 @@ import {
   BellRing,
   BookOpenCheck,
   DatabaseBackup,
+  Gauge,
   History,
   Layers,
   LayoutDashboard,
@@ -48,6 +49,7 @@ const NAV: NavGroup[] = [
     label: '运营',
     items: [
       { to: '/', label: '总览', icon: LayoutDashboard, end: true },
+      { to: '/metrics', label: '指标中心', icon: Gauge },
       { to: '/alerts', label: '告警中心', icon: BellRing },
       { to: '/threats', label: '威胁告警', icon: ShieldAlert },
       { to: '/timeline', label: '时间线', icon: History },

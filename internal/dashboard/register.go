@@ -29,6 +29,9 @@ func (h *handler) routes(r chi.Router) {
 	r.Get("/dashboard/summary", h.s.Require(auth.PermHostsRead, h.handleSummary))
 
 	r.Get("/hosts/{id}/metrics/series", h.s.Require(auth.PermMetricsRead, h.handleHostMetricsSeries))
+	r.Get("/metrics/catalog", h.s.Require(auth.PermMetricsRead, h.handleMetricsCatalog))
+	r.Get("/metrics/explore", h.s.Require(auth.PermMetricsRead, h.handleMetricsExplore))
+	r.Get("/metrics/hosts", h.s.Require(auth.PermMetricsRead, h.handleMetricsHostOptions))
 	r.Get("/hosts/{id}/services", h.s.Require(auth.PermHostsRead, h.handleHostServices))
 	r.Get("/hosts/{id}/containers", h.s.Require(auth.PermHostsRead, h.handleHostContainers))
 	r.Get("/hosts/{id}/logs", h.s.Require(auth.PermLogsRead, h.handleHostLogs))

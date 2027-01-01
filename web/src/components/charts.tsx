@@ -6,7 +6,7 @@ export interface ChartSeries {
   points: [number, number][];
 }
 
-const PALETTE = ['#2563eb', '#0891b2', '#d97706', '#7c3aed', '#059669', '#dc2626', '#64748b'];
+const PALETTE = ['#2563eb', '#0891b2', '#d97706', '#7c3aed', '#059669', '#dc2626', '#64748b', '#db2777', '#4f46e5', '#0d9488', '#ea580c', '#65a30d'];
 
 function tsMs(ts: number): number {
   // Accept unix seconds, milliseconds or ISO-ish strings coerced to number.
@@ -23,6 +23,14 @@ function tickTime(ms: number, longRange: boolean): string {
 export function fmtChartValue(v: number, unit?: string): string {
   if (!Number.isFinite(v)) return '—';
   if (unit === '%' || unit === 'percent') return `${v.toFixed(1)}%`;
+  if (unit === 'B/s' || unit === 'bytes/s') {
+    const abs = Math.abs(v);
+    if (abs >= 1024 ** 4) return `${(v / 1024 ** 4).toFixed(2)} TiB/s`;
+    if (abs >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(2)} GiB/s`;
+    if (abs >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(2)} MiB/s`;
+    if (abs >= 1024) return `${(v / 1024).toFixed(1)} KiB/s`;
+    return `${Math.round(v)} B/s`;
+  }
   const abs = Math.abs(v);
   if (unit === 'bps') {
     if (abs >= 1e9) return `${(v / 1e9).toFixed(2)} Gbps`;
@@ -36,6 +44,19 @@ export function fmtChartValue(v: number, unit?: string): string {
     if (abs >= 1024) return `${(v / 1024).toFixed(1)} KiB`;
     return `${Math.round(v)} B`;
   }
+  if (unit === 's' || unit === 's/s') {
+    const abs = Math.abs(v);
+    if (abs >= 86400) return `${(v / 86400).toFixed(2)} d${unit === 's/s' ? '/s' : ''}`;
+    if (abs >= 3600) return `${(v / 3600).toFixed(2)} h${unit === 's/s' ? '/s' : ''}`;
+    if (abs >= 60) return `${(v / 60).toFixed(1)} min${unit === 's/s' ? '/s' : ''}`;
+    return `${v.toFixed(2)}${unit === 's/s' ? ' s/s' : ' s'}`;
+  }
+  if (unit === '/s' || unit === 'pps') {
+    if (Math.abs(v) >= 1e6) return `${(v / 1e6).toFixed(2)} M/s`;
+    if (Math.abs(v) >= 1e3) return `${(v / 1e3).toFixed(2)} K/s`;
+    return `${v.toFixed(v % 1 === 0 ? 0 : 2)}/s`;
+  }
+  if (unit === 'boolean') return v ? '1 (是)' : '0 (否)';
   if (abs >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
   if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
   if (abs < 1 && abs > 0) return v.toFixed(2);

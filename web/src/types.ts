@@ -152,6 +152,72 @@ export interface MetricSeries {
   series: { labels?: Record<string, string>; points: [number, number][] }[];
 }
 
+export interface MetricCatalogItem {
+  key: string;
+  name: string;
+  title: string;
+  unit: string;
+  category: string;
+  description: string;
+  kind: 'gauge' | 'counter' | (string & {});
+  labels?: string[];
+  alertable: boolean;
+}
+
+export interface MetricCatalogResponse {
+  items: MetricCatalogItem[];
+  categories: { key: string; count: number }[];
+  ranges: { key: string; label: string }[];
+  storage: { backend: string; retention_days: number; scrape_interval_seconds: number };
+  generated_at: string;
+}
+
+export interface ExploreSeriesStats {
+  last: number | null;
+  min: number | null;
+  max: number | null;
+  avg: number | null;
+  count: number;
+}
+
+export interface ExploreSeriesItem {
+  key: string;
+  host_id: string;
+  host_name: string;
+  labels: Record<string, string>;
+  points: [number, number][];
+  stats: ExploreSeriesStats;
+}
+
+export interface MetricsExploreResponse {
+  metric: MetricCatalogItem;
+  range: string;
+  from: string;
+  to: string;
+  step_seconds: number;
+  rate_window?: string;
+  unit: string;
+  max_points: number;
+  max_series: number;
+  series: ExploreSeriesItem[];
+  series_total: number;
+  truncated: boolean;
+  backend: string;
+  retention_days: number;
+  query_ms: number;
+  generated_at: string;
+  query: string;
+}
+
+export interface MetricHostOption {
+  id: string;
+  name: string;
+  status: string;
+  env: string;
+  group_id: string;
+  group_name: string;
+}
+
 export interface ServiceItem {
   unit: string;
   load: string;

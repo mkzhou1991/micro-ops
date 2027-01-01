@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import SetupPage from './pages/SetupPage';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import MetricsPage from './pages/MetricsPage';
 import HostsPage from './pages/HostsPage';
 import HostDetailPage from './pages/HostDetailPage';
 import NetworkPage from './pages/NetworkPage';
@@ -106,6 +107,7 @@ function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route element={<Layout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="metrics" element={<MetricsPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="alerts/:id" element={<AlertDetailPage />} />
           <Route path="threats" element={<ThreatsPage />} />

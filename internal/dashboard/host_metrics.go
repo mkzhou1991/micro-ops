@@ -181,7 +181,11 @@ func (h *handler) handleHostMetricsSeries(w http.ResponseWriter, r *http.Request
 	q := r.URL.Query()
 	rangeKey, rangeDur, ok := parseRange(q.Get("range"), seriesRanges)
 	if !ok {
-		api.WriteError(w, r, http.StatusUnprocessableEntity, "validation_failed", "range 参数非法，可选 1h / 6h / 24h / 7d")
+		api.WriteError(w, r, http.StatusUnprocessableEntity, "validation_failed", "range 参数非法，可选 1h / 6h / 24h / 7d / 30d / 90d / 180d / 365d")
+		return
+	}
+	if rangeDur > time.Duration(exploreRetentionDays(h))*24*time.Hour {
+		api.WriteError(w, r, http.StatusUnprocessableEntity, "range_exceeds_retention", "range 超过指标保留周期")
 		return
 	}
 	keys, err := parseMetricKeys(q["metric"])
